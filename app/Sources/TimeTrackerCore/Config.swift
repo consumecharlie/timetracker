@@ -32,6 +32,13 @@ public struct AppConfig: Codable, Equatable {
         "meet.google.com", "zoom.us", "app.frame.io", "next.frame.io", "f.io", "teams.microsoft.com",
     ]
 
+    // Apps whose window title says little: read the page title inside the window instead
+    // (Claude's conversation name, the Descript project, the Figma file).
+    public var webTitleBundles: [String] = ["com.anthropic.claudefordesktop", "com.descript.beachcube", "com.figma.Desktop"]
+    // Claude Code: note each prompt's time and project folder; optionally the start of the prompt.
+    public var claudeCodePrompts: Bool = true
+    public var claudeCodePromptText: Bool = true
+
     // Privacy: never recorded, never sent to Claude
     public var privateBundles: [String] = ["com.apple.Passwords", "com.1password.1password"]
     public var privateHosts: [String] = []
@@ -74,6 +81,9 @@ public struct AppConfig: Codable, Equatable {
         longIdleSeconds = get(.longIdleSeconds, longIdleSeconds)
         longIdleBundles = get(.longIdleBundles, longIdleBundles)
         longIdleHosts = get(.longIdleHosts, longIdleHosts)
+        webTitleBundles = get(.webTitleBundles, webTitleBundles)
+        claudeCodePrompts = get(.claudeCodePrompts, claudeCodePrompts)
+        claudeCodePromptText = get(.claudeCodePromptText, claudeCodePromptText)
         privateBundles = get(.privateBundles, privateBundles)
         privateHosts = get(.privateHosts, privateHosts)
         minEntrySeconds = get(.minEntrySeconds, minEntrySeconds)

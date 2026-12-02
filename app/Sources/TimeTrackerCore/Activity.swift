@@ -15,6 +15,9 @@ public struct Sample {
     public var keys = 0
     public var clicks = 0
     public var scrolls = 0
+    /// For "claude_prompt" events: the project folder, and the start of the prompt if allowed.
+    public var folder = ""
+    public var text = ""
 
     public init(ts: Double, machine: String, app: String = "", bundle: String = "", title: String = "",
                 url: String = "", idle: Double = 0, locked: Bool = false, event: String = "sample",
@@ -26,6 +29,11 @@ public struct Sample {
 }
 
 /// A stretch of attended time on one thing.
+public struct PromptNote: Equatable {
+    public var ts: Double
+    public var label: String
+}
+
 public struct Segment: Equatable {
     public var start: Double
     public var end: Double
@@ -37,6 +45,8 @@ public struct Segment: Equatable {
     public var keys = 0
     public var clicks = 0
     public var scrolls = 0
+    /// Claude Code prompts typed during this stretch.
+    public var prompts: [PromptNote] = []
 
     public var duration: Double { end - start }
     var key: [String] { [machine, bundle, title, url] }
@@ -55,6 +65,7 @@ public struct Segment: Equatable {
         s.keys = Int((Double(keys) * share).rounded())
         s.clicks = Int((Double(clicks) * share).rounded())
         s.scrolls = Int((Double(scrolls) * share).rounded())
+        s.prompts = prompts.filter { $0.ts >= start && $0.ts < end }
         return s
     }
 }
@@ -103,6 +114,8 @@ public enum Activity {
                     event: d["event"] as? String ?? "sample",
                     keys: (d["keys"] as? NSNumber)?.intValue ?? 0, clicks: (d["clicks"] as? NSNumber)?.intValue ?? 0,
                     scrolls: (d["scrolls"] as? NSNumber)?.intValue ?? 0))
+                samples[samples.count - 1].folder = d["folder"] as? String ?? ""
+                samples[samples.count - 1].text = d["text"] as? String ?? ""
             }
         }
         samples.sort { ($0.machine, $0.ts) < ($1.machine, $1.ts) }
@@ -165,7 +178,19 @@ public enum Activity {
             prevK = k
         }
         attributeInput(&segments, byMachine)
+        attributePrompts(&segments, samples)
         return foldFlickers(segments)
+    }
+
+    /// Put each Claude Code prompt on the stretch it was typed in (same Mac first, else any Mac).
+    static func attributePrompts(_ segments: inout [Segment], _ samples: [Sample]) {
+        for p in samples where p.event == "claude_prompt" {
+            let label = p.text.isEmpty ? "in \(p.folder)" : "in \(p.folder): \"\(p.text)\""
+            let near = { (seg: Segment) in seg.start - slot <= p.ts && p.ts < seg.end + slot }
+            if let i = segments.firstIndex(where: { $0.machine == p.machine && near($0) }) ?? segments.firstIndex(where: near) {
+                segments[i].prompts.append(PromptNote(ts: p.ts, label: label))
+            }
+        }
     }
 
     /// A line's counts cover the time since the previous line on that Mac, so they belong to
@@ -194,6 +219,7 @@ public enum Activity {
                 out[out.count - 1].keys += seg.keys
                 out[out.count - 1].clicks += seg.clicks
                 out[out.count - 1].scrolls += seg.scrolls
+                out[out.count - 1].prompts += seg.prompts
                 continue
             }
             out.append(seg)
@@ -233,7 +259,9 @@ public enum Activity {
     public static func syncCutoff(_ samples: [Sample], now: Double, _ cfg: AppConfig) -> Double {
         var cutoff = now - cfg.settleMinutes * 60
         var last: [String: Sample] = [:]
-        for s in samples where last[s.machine].map({ s.ts > $0.ts }) ?? true { last[s.machine] = s }
+        for s in samples where s.event != "claude_prompt" && (last[s.machine].map({ s.ts > $0.ts }) ?? true) {
+            last[s.machine] = s
+        }
         for s in last.values where s.event == "sample" && !s.locked && now - s.ts < 30 * 60 {
             cutoff = min(cutoff, s.ts)
         }
@@ -273,6 +301,10 @@ public enum Activity {
             if !title.isEmpty { parts.append("title=\"\(title)\"") }
             if !seg.url.isEmpty { parts.append("url=\(shortURL(seg.url))") }
             if hasInput { parts.append("input=\(inputLevel(seg))") }
+            if !seg.prompts.isEmpty {
+                let shown = seg.prompts.prefix(4).map(\.label).joined(separator: "; ")
+                parts.append("claude_code_prompts=[\(shown)\(seg.prompts.count > 4 ? "; +\(seg.prompts.count - 4) more" : "")]")
+            }
             return parts.joined(separator: " | ")
         }.joined(separator: "\n")
     }

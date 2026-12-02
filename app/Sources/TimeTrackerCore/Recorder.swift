@@ -22,6 +22,10 @@ public final class Recorder {
     var lastWrite = Date.distantPast
     var wasPaused = false
     var lastCounts: (keys: UInt32, clicks: UInt32, scrolls: UInt32)?
+    var webAreas: [pid_t: (window: AXUIElement, area: AXUIElement)] = [:]
+    var manualAccessibility: Set<pid_t> = []
+    let claudeCode = ClaudeCodeWatcher()
+    var ticks = 0
     var observers: [NSObjectProtocol] = []
 
     public init(config: @escaping () -> AppConfig) {
@@ -100,6 +104,49 @@ public final class Recorder {
         return (c(.keyDown), c(.leftMouseDown) &+ c(.rightMouseDown), c(.scrollWheel))
     }
 
+    static func attr(_ e: AXUIElement, _ name: String) -> CFTypeRef? {
+        var v: CFTypeRef?
+        return AXUIElementCopyAttributeValue(e, name as CFString, &v) == .success ? v : nil
+    }
+
+    /// Title and address of the page shown inside an app built on web technology (Claude, Descript, Figma).
+    /// Their window title rarely says which conversation or project is open; the page title does.
+    func webPage(pid: pid_t) -> (title: String, url: String)? {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.5)
+        if !manualAccessibility.contains(pid) {
+            // Electron apps only build their accessibility tree when asked to.
+            AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+            manualAccessibility.insert(pid)
+        }
+        guard let w = Self.attr(app, kAXFocusedWindowAttribute), CFGetTypeID(w) == AXUIElementGetTypeID() else { return nil }
+        let window = w as! AXUIElement
+
+        func read(_ area: AXUIElement) -> (String, String)? {
+            let title = Self.attr(area, kAXTitleAttribute) as? String ?? ""
+            var url = ""
+            if let u = Self.attr(area, kAXURLAttribute) {
+                url = (u as? URL)?.absoluteString ?? (u as? String) ?? ""
+            }
+            return title.isEmpty && url.isEmpty ? nil : (title, url)
+        }
+        if let cached = webAreas[pid], CFEqual(cached.window, window), let page = read(cached.area) { return page }
+
+        // Find the page: breadth-first, a few hundred elements at most, not descending into the page itself.
+        var queue: [AXUIElement] = [window]
+        var seen = 0
+        while !queue.isEmpty && seen < 400 {
+            let e = queue.removeFirst()
+            seen += 1
+            if Self.attr(e, kAXRoleAttribute) as? String == "AXWebArea" {
+                webAreas[pid] = (window, e)
+                return read(e)
+            }
+            queue += (Self.attr(e, kAXChildrenAttribute) as? [AXUIElement]) ?? []
+        }
+        return nil
+    }
+
     public func currentSample() -> Sample {
         let cfg = config()
         let idle = Self.idleSeconds()
@@ -115,6 +162,10 @@ public final class Recorder {
             }
             s.title = Self.windowTitle(pid: front.processIdentifier)
             s.url = browserURL(bundle: s.bundle)
+            if cfg.webTitleBundles.contains(s.bundle), let page = webPage(pid: front.processIdentifier) {
+                if !page.title.isEmpty && page.title != s.app { s.title = page.title }
+                if page.url.hasPrefix("http") { s.url = page.url }
+            }
             if Activity.isPrivate(bundle: s.bundle, url: s.url, cfg) {
                 s.title = ""
                 s.url = ""
@@ -132,6 +183,12 @@ public final class Recorder {
             return
         }
         wasPaused = false
+        ticks += 1
+        if cfg.claudeCodePrompts && ticks % 6 == 1 {  // every ~30 seconds
+            for e in claudeCode.poll(includeText: cfg.claudeCodePromptText) {
+                append(e, at: Date(timeIntervalSince1970: (e["ts"] as? Double) ?? Date().timeIntervalSince1970))
+            }
+        }
         let s = currentSample()
         onSample?(s)
         let bucket = Self.idleThresholds.firstIndex { s.idle < $0 } ?? Self.idleThresholds.count

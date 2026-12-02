@@ -42,6 +42,13 @@ public enum Classifier {
     Each segment also has an input level (keys, clicks and scrolls per minute; counts only). \
     Use it to tell what Michael was doing in an app, not just which app.
 
+    Some segments list claude_code_prompts: prompts Michael typed into Claude Code during that stretch, \
+    with the project folder it ran in and, when available, the start of the prompt. These are strong \
+    evidence of which project he was working on: the folder name usually names the client, project or \
+    internal tool. Prompting Claude to build or change a deliverable is doing the work on that project; \
+    prompting about Consume's own tools and automations is Automating. In the Claude desktop app the \
+    title is the conversation name, which often names the project too.
+
     # Doing, reviewing or managing
     Most projects have separate tasks for making something, reviewing it and running the project. \
     Decide which of the three the activity was before you pick a task.

@@ -307,6 +307,13 @@ struct PrivacyTab: View {
                     Button("Add") { add(&model.config.privateHosts, &s.newHost) }.disabled(s.newHost.isEmpty)
                 }
             }
+            Section("Claude Code") {
+                Toggle("Note when I prompt Claude Code, and in which project folder", isOn: $model.config.claudeCodePrompts)
+                Toggle("Include the first line of each prompt (up to 100 characters)", isOn: $model.config.claudeCodePromptText)
+                    .disabled(!model.config.claudeCodePrompts)
+                Text("Read from Claude Code's history on this Mac. Only your prompts, never Claude's replies or what it did on its own.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section {
                 Text("Time in these apps and sites isn't recorded and is never sent to Claude. Use Pause in the menu bar for anything else.")
                     .font(.caption).foregroundStyle(.secondary)

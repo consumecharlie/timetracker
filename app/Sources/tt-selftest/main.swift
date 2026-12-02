@@ -48,6 +48,17 @@ check(roles.count == 2 && Activity.inputLevel(roles[0]).hasPrefix("heavy") && Ac
 check(!Activity.describe(Activity.timeline(busy("a", 0, 5, "Mail", "Inbox"), cfg)).contains("input="),
       "no input level shown for activity recorded without counts")
 
+// Claude Code prompts land on the stretch they were typed in and reach Claude's view
+var withPrompt = busy("a", 0, 10, "Ghostty", "~/Claude/NGTL Runner")
+var prompt = Sample(ts: t0 + 4 * 60, machine: "a", event: "claude_prompt")
+prompt.folder = "NGTL Runner"; prompt.text = "Tighten the second interview bite"
+withPrompt.append(prompt)
+withPrompt.sort { $0.ts < $1.ts }
+let promptSegs = Activity.timeline(withPrompt, cfg)
+check(promptSegs.count == 1 && promptSegs[0].prompts.count == 1
+      && Activity.describe(promptSegs).contains("claude_code_prompts=[in NGTL Runner: \"Tighten"),
+      "Claude Code prompts are attached to the right stretch")
+
 // Subtract existing entries
 let sub = Activity.subtract([Segment(start: 0, end: 600, machine: "m", app: "a", bundle: "b", title: "t", url: "")], [(100, 200), (500, 700)])
 check(sub.map { [$0.start, $0.end] } == [[0, 100], [200, 500]], "subtract removes covered time")
