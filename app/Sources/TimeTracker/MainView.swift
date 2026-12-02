@@ -22,6 +22,8 @@ struct MainView: View {
         .navigationTitle(model.section.title)
         .navigationSubtitle(subtitle)
         .toolbar { MainToolbar() }
+        // A real bar across the top: the panes start below it instead of running up behind it.
+        .toolbarBackground(.visible, for: .windowToolbar)
         .frame(minWidth: 900, minHeight: 560)
         .onAppear { model.mainWindowOpened() }
         .onDisappear { model.mainWindowClosed() }
@@ -143,7 +145,7 @@ struct InspectorPane: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(.background.secondary)
+        .background(.background.secondary, ignoresSafeAreaEdges: [])
     }
 
     func empty(_ text: String) -> some View {
