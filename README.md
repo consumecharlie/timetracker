@@ -68,9 +68,18 @@ Auto-posting stays off until you turn it on. Keep tracking time by hand for a da
 tt run --dry-run --date 2026-12-03
 ```
 
-This writes `iCloud Drive/TimeTracker/drafts/2026-12-03.md`. It lists every entry it would have posted,
+This writes `iCloud Drive/TimeTracker/drafts/2026-12-03-opus.md`. It lists every entry it would have posted,
 puts ✅/❌ next to the entry you logged by hand for the same time, and shows a match percentage.
 If something's consistently wrong, add a line to `rules.md` and run the dry run again.
+
+To see whether the lighter model is good enough, run the same day with Sonnet. It writes
+`2026-12-03-sonnet.md` next to the Opus draft, so you can compare the match percentages:
+
+```bash
+tt run --dry-run --date 2026-12-03 --model sonnet
+```
+
+`--model` applies to that run only. To switch for good, set `claude_code_model` in the config.
 
 When you're happy, turn on automatic posting (the exact command is printed by the installer):
 

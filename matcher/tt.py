@@ -181,7 +181,7 @@ def process_day(day: date, cfg: Config, cu: ClickUp, tasks: dict, client, *, dry
 
     run = {
         "day": day.isoformat(), "at": now, "segments": len(segments), "posted": len(posted),
-        "review": len(review), "non_work": len(skipped), "pending_machines": pending,
+        "review": len(review), "non_work": len(skipped), "pending_machines": pending, "model": model_label(cfg),
         "backend": cfg.backend, "usage": asdict(usage),
         "cost_usd": round(cost_usd(usage, cfg.model, cfg.backend), 4),
     }
@@ -243,7 +243,7 @@ def write_draft(cfg: Config, day: date, posted, review, skipped, run) -> None:
         return "\n".join(out) + "\n"
 
     total = lambda rows: sum(r["minutes"] for r in rows) / 60
-    md = (f"# Draft time entries for {day.isoformat()}\n\n"
+    md = (f"# Draft time entries for {day.isoformat()} ({run['model']})\n\n"
           f"Dry run: nothing was posted to ClickUp. "
           + (f"API cost of this run: ${run['cost_usd']:.2f}" if run["backend"] == "api"
              else f"Ran on your Claude plan ({sum(run['usage'].values()):,} tokens)") + "\n\n"
@@ -251,7 +251,8 @@ def write_draft(cfg: Config, day: date, posted, review, skipped, run) -> None:
           f"## Would post automatically ({total(posted):.1f}h)\n\n{table(posted)}\n"
           f"## Would ask you about ({total(review):.1f}h)\n\n{table(review)}\n"
           f"## Looked personal, not logged ({total(skipped):.1f}h)\n\n{table(skipped)}")
-    path = cfg.root_path / "drafts" / f"{day.isoformat()}.md"
+    # One file per model, so a Sonnet run and an Opus run of the same day sit side by side.
+    path = cfg.root_path / "drafts" / f"{day.isoformat()}-{run['model']}.md"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(md)
     print(md)
@@ -260,7 +261,17 @@ def write_draft(cfg: Config, day: date, posted, review, skipped, run) -> None:
 
 # ---------------------------------------------------------------- commands
 
+def model_label(cfg: Config) -> str:
+    return cfg.model if cfg.backend == "api" else cfg.claude_code_model
+
+
 def cmd_run(args, cfg: Config) -> None:
+    if args.model:
+        # Only for this run; config.json is left alone.
+        if cfg.backend == "api":
+            cfg.model = args.model
+        else:
+            cfg.claude_code_model = args.model
     cu = clickup_client(cfg)
     tasks = get_catalog(cu, cfg, refresh=args.refresh_tasks)
     client = anthropic_client(cfg)
@@ -388,6 +399,8 @@ def main(argv=None) -> None:
     r.add_argument("--dry-run", action="store_true")
     r.add_argument("--date")
     r.add_argument("--refresh-tasks", action="store_true")
+    r.add_argument("--model", help="use this model for this run only, e.g. sonnet or opus "
+                                   "(compare with: tt run --dry-run --date D --model sonnet)")
     sub.add_parser("review")
     u = sub.add_parser("undo")
     u.add_argument("--date", required=True)

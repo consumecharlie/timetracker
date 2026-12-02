@@ -267,7 +267,7 @@ def test_dry_run_posts_nothing_and_scores_against_your_entries(cfg, local, monke
     cu = FakeClickUp(manual)
     tt.process_day(DAY, cfg, cu, TASKS, None, dry_run=True, now=at(120))
     assert cu.created == []
-    draft = (cfg.root_path / "drafts" / f"{DAY.isoformat()}.md").read_text()
+    draft = (cfg.root_path / "drafts" / f"{DAY.isoformat()}-opus.md").read_text()
     assert re.search(r"Matched your own entries on (39|40)%", draft)
     assert not (local / "state.json").exists()
 
@@ -373,3 +373,23 @@ def test_claude_code_errors_are_reported(cfg, tmp_path):
     cfg.claude_path = str(fake)
     with pytest.raises(RuntimeError, match="Not logged in"):
         classify_mod.classify(segs(2), TASKS, "", "", cfg)
+
+
+def test_model_option_applies_to_this_run_only(cfg, local, monkeypatch, tmp_path):
+    seen = []
+
+    def fake(segments, tasks, rules, context, c, client=None):
+        seen.append(c.claude_code_model)
+        return [], classify_mod.Usage()
+
+    write_machine(cfg.root_path, "office", busy(0, 20, "Mail", "Inbox"))
+    monkeypatch.setattr(classify_mod, "classify", fake)
+    monkeypatch.setattr(tt, "clickup_client", lambda c: FakeClickUp())
+    monkeypatch.setattr(tt, "get_catalog", lambda cu, c, refresh=False: TASKS)
+    monkeypatch.setattr(tt, "load_config", lambda: cfg)
+    monkeypatch.setattr(tt.time, "time", lambda: at(120))
+
+    tt.main(["run", "--dry-run", "--date", DAY.isoformat(), "--model", "sonnet"])
+    assert seen == ["sonnet"]
+    assert (cfg.root_path / "drafts" / f"{DAY.isoformat()}-sonnet.md").exists()
+    assert not (tmp_path / "local" / "config.json").exists()  # config untouched
