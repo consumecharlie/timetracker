@@ -158,7 +158,7 @@ struct PanelView: View {
                 Button { open(.today) } label: {
                     Label("Open TimeTracker", systemImage: "macwindow")
                 }
-                .buttonStyle(BrandPillButtonStyle())
+                .brandGlassButton()
                 Spacer()
                 if model.config.postsToClickUp {
                     Button { Task { await model.runMatcher() } } label: { Image(systemName: "arrow.triangle.2.circlepath") }

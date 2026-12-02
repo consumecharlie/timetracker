@@ -357,7 +357,7 @@ struct TestDayView: View {
                 Spacer()
                 if model.testRunning { ProgressView().controlSize(.small) }
                 Button { Task { await model.runTest() } } label: { Label("Run Test", systemImage: "play.fill") }
-                    .buttonStyle(BrandPillButtonStyle())
+                    .brandGlassButton()
                     .keyboardShortcut(.return, modifiers: .command)
                     .disabled(model.testRunning)
             }
@@ -484,7 +484,7 @@ struct RulesView: View {
                 Spacer()
                 Button("Revert") { load() }.glassButton().disabled(s.saved)
                 Button("Save") { save() }
-                    .buttonStyle(BrandPillButtonStyle())
+                    .brandGlassButton()
                     .keyboardShortcut("s")
                     .disabled(s.saved)
             }

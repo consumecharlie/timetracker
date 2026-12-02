@@ -31,6 +31,15 @@ extension View {
         if #available(macOS 26, *) { self.buttonStyle(.glass) } else { self.buttonStyle(.bordered) }
     }
 
+    /// Apple's own prominent Liquid Glass button: pill-shaped, tinted with the brand green.
+    @ViewBuilder func brandGlassButton() -> some View {
+        if #available(macOS 26, *) {
+            self.buttonStyle(.glassProminent).buttonBorderShape(.capsule).tint(.brandGreen).controlSize(.large)
+        } else {
+            self.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).tint(.brandGreen).controlSize(.large)
+        }
+    }
+
     @ViewBuilder func glassProminentButton() -> some View {
         if #available(macOS 26, *) { self.buttonStyle(.glassProminent) } else { self.buttonStyle(.borderedProminent) }
     }
@@ -39,28 +48,6 @@ extension View {
 extension Color {
     /// The dark ink from the app icon's outlines.
     static let brandInk = Color(red: 0x15 / 255, green: 0x19 / 255, blue: 0x19 / 255)
-}
-
-/// The panel's main action: a pill in exactly the brand green, with a glassy sheen and edge.
-struct BrandPillButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.body.weight(.semibold))
-            .foregroundStyle(Color.brandInk)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            .background {
-                Capsule()
-                    .fill(Color.brandGreen)
-                    .overlay(Capsule().fill(LinearGradient(colors: [.white.opacity(0.38), .white.opacity(0)],
-                                                           startPoint: .top, endPoint: .center)))
-                    .overlay(Capsule().strokeBorder(.white.opacity(0.5), lineWidth: 0.8))
-            }
-            .shadow(color: .black.opacity(0.16), radius: 5, y: 2)
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .brightness(configuration.isPressed ? -0.06 : 0)
-            .animation(.snappy(duration: 0.15), value: configuration.isPressed)
-    }
 }
 
 /// Groups glass shapes so they blend and morph together on macOS 26+.
