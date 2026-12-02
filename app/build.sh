@@ -32,9 +32,15 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
-# Ad-hoc signature (no Apple Developer account yet). macOS treats each new build as a new app,
-# so after updating you may need to turn TimeTracker back on in Accessibility settings.
-codesign --force --deep --sign - "$APP"
+# Sign with the local certificate from setup-signing.sh if there is one, so macOS keeps the
+# Accessibility permission across updates. Otherwise fall back to an ad-hoc signature, which
+# macOS treats as a brand-new app every build.
+if codesign --force --deep --sign "TimeTracker Local Signing" "$APP" 2>/dev/null; then
+  echo "Signed with TimeTracker Local Signing"
+else
+  codesign --force --deep --sign - "$APP"
+  echo "Signed ad-hoc. Run ./setup-signing.sh once so updates keep the Accessibility permission."
+fi
 
 if pgrep -x TimeTracker >/dev/null; then pkill -x TimeTracker; sleep 1; fi
 rm -rf /Applications/TimeTracker.app
