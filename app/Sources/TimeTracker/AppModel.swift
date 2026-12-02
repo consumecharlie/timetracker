@@ -30,15 +30,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
 final class AppModel: ObservableObject {
     /// The sidebar's selection, bound straight to the sidebar list (the standard pattern; a computed
     /// binding here made the list push stale selections back).
-    @Published var sidebarSelection: AppSection? = .today {
-        didSet {
-            // TEMP QA: who changes the page
-            let frames = Thread.callStackSymbols.prefix(14).joined(separator: "\n")
-            Files.appendLine(["at": Date().timeIntervalSince1970, "from": "\(oldValue.map(\.rawValue) ?? "nil")",
-                              "to": "\(sidebarSelection.map(\.rawValue) ?? "nil")", "stack": frames],
-                             to: Paths.localDir.appendingPathComponent("qa/section-log.jsonl"))
-        }
-    }
+    @Published var sidebarSelection: AppSection? = .today
     var section: AppSection {
         get { sidebarSelection ?? .today }
         set { sidebarSelection = newValue }

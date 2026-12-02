@@ -139,6 +139,7 @@ struct InspectorPane: View {
 
     func empty(_ text: String) -> some View {
         ContentUnavailableView("No Selection", systemImage: "sidebar.right", description: Text(text))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)  // centered, level with the page's empty state
     }
 }
 
@@ -183,6 +184,17 @@ struct TodayView: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
+        if model.todayEntries.isEmpty {
+            ContentUnavailableView(model.hasClickUpToken ? "Nothing logged yet today" : "Connect ClickUp",
+                                   systemImage: "clock",
+                                   description: Text(model.hasClickUpToken ? "Entries appear here as they're posted."
+                                                     : "Add your ClickUp token in Settings › Accounts."))
+        } else {
+            todayTable
+        }
+    }
+
+    var todayTable: some View {
         Table(model.todayEntries, selection: $model.todaySelected) {
             TableColumn("Time") { e in Text(timeRange(e.start, e.end)).monospacedDigit() }
                 .width(min: 90, ideal: 100)
@@ -201,14 +213,6 @@ struct TodayView: View {
             }
             .width(min: 90, ideal: 110)
             TableColumn("Note") { e in Text(e.description).foregroundStyle(.secondary).lineLimit(2) }
-        }
-        .overlay {
-            if model.todayEntries.isEmpty {
-                ContentUnavailableView(model.hasClickUpToken ? "Nothing logged yet today" : "Connect ClickUp",
-                                       systemImage: "clock",
-                                       description: Text(model.hasClickUpToken ? "Entries appear here as they're posted."
-                                                         : "Add your ClickUp token in Settings › Accounts."))
-            }
         }
     }
 }
@@ -243,6 +247,15 @@ struct ReviewView: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
+        if model.reviewItems.isEmpty {
+            ContentUnavailableView("All caught up", systemImage: "checkmark.circle",
+                                   description: Text("Entries TimeTracker isn't sure about will wait here for you."))
+        } else {
+            reviewTable
+        }
+    }
+
+    var reviewTable: some View {
         Table(model.reviewItems, selection: $model.reviewSelected) {
             TableColumn("Time") { r in
                 VStack(alignment: .leading, spacing: 1) {
@@ -262,12 +275,6 @@ struct ReviewView: View {
             TableColumn("Suggested") { r in Text(r.taskName.isEmpty ? "No suggestion" : r.taskName).foregroundStyle(r.taskName.isEmpty ? .secondary : .primary) }
                 .width(min: 140, ideal: 200)
             TableColumn("Sure") { r in ConfidenceBadge(value: r.confidence) }.width(min: 60, ideal: 70)
-        }
-        .overlay {
-            if model.reviewItems.isEmpty {
-                ContentUnavailableView("All caught up", systemImage: "checkmark.circle",
-                                       description: Text("Entries TimeTracker isn't sure about will wait here for you."))
-            }
         }
         .onAppear { if model.reviewSelected == nil { model.reviewSelected = model.reviewItems.first?.id } }
     }
@@ -353,41 +360,43 @@ struct TestDayView: View {
                     .keyboardShortcut(.return, modifiers: .command)
                     .disabled(model.testRunning)
             }
-            if let r = model.testResult { TestSummary(result: r, corrections: model.testSaved).padding(.horizontal, 12).padding(.vertical, 6) }
-            Table(testRows(model.testResult), selection: $model.testSelected) {
-                TableColumn("Time") { r in Text(timeRange(r.row.start, r.row.end)).monospacedDigit() }.width(min: 90, ideal: 100)
-                TableColumn("Min") { r in Text("\(Int(r.row.minutes.rounded()))").monospacedDigit() }.width(min: 34, ideal: 40)
-                TableColumn("Would") { r in
-                    Pill(text: r.bucket, tint: r.bucket == "Auto" ? .green : r.bucket == "Ask" ? .orange : nil)
-                }
-                .width(min: 50, ideal: 56)
-                TableColumn("Suggested") { r in
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(model.testCorrections[r.id]?.name ?? (r.row.taskName.isEmpty ? r.row.kind : r.row.taskName))
-                        Text(r.row.description).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            if model.testRunning {
+                ProgressView("Asking Claude about \(model.testDate.formatted(date: .abbreviated, time: .omitted))…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let r = model.testResult, !testRows(r).isEmpty {
+                TestSummary(result: r, corrections: model.testSaved).padding(.horizontal, 12).padding(.vertical, 6)
+                Table(testRows(model.testResult), selection: $model.testSelected) {
+                    TableColumn("Time") { r in Text(timeRange(r.row.start, r.row.end)).monospacedDigit() }.width(min: 90, ideal: 100)
+                    TableColumn("Min") { r in Text("\(Int(r.row.minutes.rounded()))").monospacedDigit() }.width(min: 34, ideal: 40)
+                    TableColumn("Would") { r in
+                        Pill(text: r.bucket, tint: r.bucket == "Auto" ? .green : r.bucket == "Ask" ? .orange : nil)
                     }
-                }
-                .width(min: 240, ideal: 420)
-                TableColumn("Sure") { r in ConfidenceBadge(value: r.row.confidence) }.width(min: 60, ideal: 70)
-                TableColumn("Your timer") { r in
-                    if let m = r.row.matchesActual {
-                        Label(r.row.actualTaskName ?? "", systemImage: m ? "checkmark.circle.fill" : "arrow.left.arrow.right.circle")
-                            .foregroundStyle(m ? .green : .secondary)
-                            .lineLimit(2)
-                    } else {
-                        Text("—").foregroundStyle(.tertiary)
+                    .width(min: 50, ideal: 56)
+                    TableColumn("Suggested") { r in
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(model.testCorrections[r.id]?.name ?? (r.row.taskName.isEmpty ? r.row.kind : r.row.taskName))
+                            Text(r.row.description).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                        }
                     }
+                    .width(min: 240, ideal: 420)
+                    TableColumn("Sure") { r in ConfidenceBadge(value: r.row.confidence) }.width(min: 60, ideal: 70)
+                    TableColumn("Your timer") { r in
+                        if let m = r.row.matchesActual {
+                            Label(r.row.actualTaskName ?? "", systemImage: m ? "checkmark.circle.fill" : "arrow.left.arrow.right.circle")
+                                .foregroundStyle(m ? .green : .secondary)
+                                .lineLimit(2)
+                        } else {
+                            Text("—").foregroundStyle(.tertiary)
+                        }
+                    }
+                    .width(min: 140, ideal: 220)
                 }
-                .width(min: 140, ideal: 220)
-            }
-            .overlay {
-                if model.testResult == nil && !model.testRunning {
-                    ContentUnavailableView("Test a Day", systemImage: "checkmark.seal",
-                                           description: Text("Pick a day and a model above, then Run Test. Nothing is posted; each entry is shown next to what your own timer said."))
-                } else if model.testRunning {
-                    ProgressView("Asking Claude about \(model.testDate.formatted(date: .abbreviated, time: .omitted))…")
-                        .padding(24).glassCard()
-                }
+            } else if let r = model.testResult {
+                ContentUnavailableView("No activity to test", systemImage: "calendar.badge.exclamationmark",
+                                       description: Text(r.segments == 0 ? "TimeTracker has no recorded activity for \(r.day)." : "Nothing on \(r.day) needed an entry."))
+            } else {
+                ContentUnavailableView("Test a Day", systemImage: "checkmark.seal",
+                                       description: Text("Pick a day and a model above, then Run Test. Nothing is posted; each entry is shown next to what your own timer said."))
             }
         }
         .alert("Test failed", isPresented: Binding(get: { model.testError != nil }, set: { if !$0 { model.testError = nil } })) {
