@@ -171,6 +171,23 @@ public final class ClickUp: ClickUpAPI {
         return tasks
     }
 
+    /// Every task in a list, including closed ones (time is often logged after a task is done).
+    public func listTasks(_ listID: String) async throws -> [[String: Any]] {
+        var tasks: [[String: Any]] = []
+        for page in 0..<10 {
+            let data = try await request("GET", "list/\(listID)/task", query: [
+                URLQueryItem(name: "page", value: String(page)),
+                URLQueryItem(name: "subtasks", value: "true"),
+                URLQueryItem(name: "include_closed", value: "true"),
+                URLQueryItem(name: "archived", value: "false"),
+            ])
+            let batch = data["tasks"] as? [[String: Any]] ?? []
+            tasks += batch
+            if batch.isEmpty || (data["last_page"] as? Bool ?? true) { break }
+        }
+        return tasks
+    }
+
     public func task(_ id: String) async throws -> [String: Any] {
         try await request("GET", "task/\(id)")
     }

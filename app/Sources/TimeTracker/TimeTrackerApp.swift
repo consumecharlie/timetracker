@@ -20,6 +20,7 @@ struct TimeTrackerApp: App {
         Window("TimeTracker Settings", id: "settings") {
             SettingsView().environmentObject(model)
         }
-        .windowResizability(.contentSize)
+        .defaultSize(width: 1100, height: 780)
+        .windowResizability(.contentMinSize)
     }
 }

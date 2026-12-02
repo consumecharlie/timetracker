@@ -11,7 +11,7 @@ struct SettingsView: View {
             PrivacyTab().tabItem { Label("Privacy", systemImage: "hand.raised") }
             RulesTab().tabItem { Label("Rules", systemImage: "list.bullet.rectangle") }
         }
-        .frame(width: 720, height: 520)
+        .frame(minWidth: 760, idealWidth: 1100, minHeight: 560, idealHeight: 780)
     }
 }
 
@@ -172,38 +172,77 @@ struct TestResultView: View {
             if s.saved > 0 {
                 Text("\(s.saved) correction\(s.saved == 1 ? "" : "s") added to your rules.").font(.caption).foregroundStyle(.green)
             }
-            Table(rows) {
+            Table(rows, selection: $s.selected) {
                 TableColumn("Time") { r in Text("\(fmtTime(r.row.start))–\(fmtTime(r.row.end))").monospacedDigit() }
-                    .width(80)
-                TableColumn("Min") { r in Text("\(Int(r.row.minutes.rounded()))").monospacedDigit() }.width(30)
-                TableColumn("") { r in Text(r.bucket).font(.caption).foregroundStyle(.secondary) }.width(30)
+                    .width(min: 80, ideal: 90)
+                TableColumn("Min") { r in Text("\(Int(r.row.minutes.rounded()))").monospacedDigit() }.width(min: 30, ideal: 34)
+                TableColumn("") { r in Text(r.bucket).font(.caption).foregroundStyle(.secondary) }.width(min: 30, ideal: 34)
                 TableColumn("Suggested") { r in
-                    VStack(alignment: .leading) {
+                    VStack(alignment: .leading, spacing: 2) {
                         Text(r.row.taskName.isEmpty ? r.row.kind : r.row.taskName).lineLimit(1)
-                        Text(r.row.description).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text(r.row.description).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                     }
-                    .help(r.row.reason)
                 }
-                TableColumn("Sure") { r in Text("\(Int((r.row.confidence * 100).rounded()))%").monospacedDigit() }.width(36)
+                .width(min: 220, ideal: 360)
+                TableColumn("Sure") { r in Text("\(Int((r.row.confidence * 100).rounded()))%").monospacedDigit() }.width(min: 36, ideal: 40)
                 TableColumn("Your timer") { r in
                     if let m = r.row.matchesActual {
-                        Text((m ? "✅ " : "≠ ") + (r.row.actualTaskName ?? "")).lineLimit(1).foregroundStyle(m ? .primary : .secondary)
+                        Text((m ? "✅ " : "≠ ") + (r.row.actualTaskName ?? "")).lineLimit(2).foregroundStyle(m ? .primary : .secondary)
                     } else {
                         Text("—").foregroundStyle(.secondary)
                     }
                 }
-                TableColumn("Correct task") { r in
-                    TaskPicker(selection: Binding(
-                        get: { s.corrections[r.id] ?? model.catalog?.tasks[r.row.taskID] },
-                        set: { task in
-                            guard let task, task.id != r.row.taskID else { return }
-                            s.corrections[r.id] = task
-                            Rules.addCorrection(r.row, chosen: task)
-                            s.saved += 1
-                        }))
+                .width(min: 120, ideal: 200)
+                TableColumn("Correct task") { r in correctionPicker(r.row) }
+                    .width(min: 140, ideal: 220)
+            }
+            .frame(minHeight: 220)
+
+            // Everything about the selected row, in full.
+            if let id = s.selected, let r = rows.first(where: { $0.id == id })?.row {
+                GroupBox {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("\(fmtTime(r.start))–\(fmtTime(r.end)) · \(Int(r.minutes.rounded())) min").font(.headline)
+                            Spacer()
+                            Text("\(Int((r.confidence * 100).rounded()))% sure").foregroundStyle(.secondary)
+                        }
+                        detail("Suggested", r.taskName.isEmpty ? r.kind : r.taskName + (r.location.isEmpty ? "" : "  ·  " + r.location))
+                        detail("What", r.description)
+                        detail("Why", r.reason)
+                        detail("Apps", r.apps.joined(separator: ", "))
+                        if let actual = r.actualTaskName, !actual.isEmpty { detail("Your timer", actual) }
+                        HStack {
+                            Text("Correct task").foregroundStyle(.secondary).frame(width: 90, alignment: .leading)
+                            correctionPicker(r)
+                            Spacer()
+                        }
+                    }
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
+            } else {
+                Text("Select a row to see everything about it.").font(.caption).foregroundStyle(.secondary)
             }
         }
+    }
+
+    func detail(_ label: String, _ value: String) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(label).foregroundStyle(.secondary).frame(width: 90, alignment: .leading)
+            Text(value).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    func correctionPicker(_ row: EntryRow) -> some View {
+        TaskPicker(selection: Binding(
+            get: { s.corrections[row.id] ?? model.catalog?.tasks[row.taskID] },
+            set: { task in
+                guard let task, task.id != row.taskID else { return }
+                s.corrections[row.id] = task
+                Rules.addCorrection(row, chosen: task)
+                s.saved += 1
+            }))
     }
 
     struct Row: Identifiable { let row: EntryRow; let bucket: String; var id: String { row.id } }
@@ -215,6 +254,7 @@ struct TestResultView: View {
 }
 
 final class TestResultLocal: ObservableObject {
+    @Published var selected: String? = nil
     @Published var corrections: [String: ClickTask] = [:]
     @Published var saved = 0
 }

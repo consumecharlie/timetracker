@@ -217,21 +217,17 @@ struct TaskPicker: View {
                     }
                     .buttonStyle(.plain)
                 }
-                .frame(width: 340, height: 300)
+                .frame(width: 440, height: 340)
+                if filtered.isEmpty {
+                    Text(model.catalog == nil ? "Your task list hasn't loaded yet." : "No matching tasks. Try fewer words, or Settings › Accounts › Reload my task list.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
             .padding(8)
         }
     }
 
-    var filtered: [ClickTask] {
-        let all = model.catalog?.ranked ?? []
-        let words = s.query.lowercased().split(separator: " ")
-        guard !words.isEmpty else { return Array(all.prefix(200)) }
-        return all.filter { t in
-            let hay = (t.name + " " + t.location).lowercased()
-            return words.allSatisfy { hay.contains($0) }
-        }
-    }
+    var filtered: [ClickTask] { model.catalog?.search(s.query) ?? [] }
 }
 
 /// View-local state (an ObservableObject instead of @State, which needs Xcode's macro plugin).

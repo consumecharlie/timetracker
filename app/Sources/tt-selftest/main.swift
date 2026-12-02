@@ -72,6 +72,15 @@ let blocks = Classifier.validate([
 check(blocks.map { "\($0.first)-\($0.last)-\($0.kind)" } == ["0-1-task", "2-2-unclear", "3-4-unclear", "5-5-unclear"],
       "validate fills gaps and rejects unknown tasks")
 
+// Task search is forgiving
+let searchCat = Catalog(builtDay: "", tasks: [
+    "pp": ClickTask(id: "pp", name: "Pre-Production Review", folder: "CallRail", list: "CallRail NextGen TL"),
+    "ed": ClickTask(id: "ed", name: "Edits V1", folder: "CallRail", list: "CallRail NextGen TL", seconds: 900),
+    "x": ClickTask(id: "x", name: "Pre-Production Review", folder: "Goldie", list: "Goldie Spot"),
+])
+check(searchCat.search("pre-production review callrail ngtl").first?.id == "pp", "search finds tasks by abbreviation and hyphenated words")
+check(searchCat.search("preproduction ngtl").first?.id == "pp", "search ignores hyphens")
+
 // End to end with a fake ClickUp and a fake Claude
 final class FakeClickUp: ClickUpAPI {
     var existing: [TimeEntry] = []

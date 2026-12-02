@@ -110,15 +110,14 @@ final class AppModel: ObservableObject {
             let (start, end) = Activity.dayBounds(Date())
             todayEntries = try await cu.timeEntries(start: start, end: end).sorted { $0.start > $1.start }
             if config.teamID.isEmpty { config.teamID = cu.teamID }
-            if catalog == nil || catalog?.builtDay != today { await loadCatalog(cu) }
+            if catalog == nil || catalog?.isStale == true { await loadCatalog(cu) }
         } catch {
             lastError = error.localizedDescription
         }
     }
 
     func loadCatalog(_ cu: ClickUp? = nil, force: Bool = false) async {
-        let today = Date.dayString(Date())
-        if !force, let cached = Files.readJSON(Catalog.self, from: Paths.catalogFile), cached.builtDay == today {
+        if !force, let cached = Files.readJSON(Catalog.self, from: Paths.catalogFile), !cached.isStale {
             catalog = cached
             return
         }
