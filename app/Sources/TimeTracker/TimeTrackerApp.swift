@@ -9,7 +9,7 @@ struct TimeTrackerApp: App {
         MenuBarExtra {
             PanelView().environmentObject(model)
         } label: {
-            Image(systemName: model.isPaused ? "pause.circle" : (model.reviewItems.isEmpty ? "clock" : "clock.badge.exclamationmark"))
+            Image(nsImage: MenuBarIcon.image(paused: model.isPaused, needsReview: !model.reviewItems.isEmpty))
         }
         .menuBarExtraStyle(.window)
 
