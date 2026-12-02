@@ -29,6 +29,13 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
 @MainActor
 final class AppModel: ObservableObject {
     @Published var section: AppSection = .today
+    @Published var showSidebar = true
+    @Published var showInspector = true
+    @Published var todaySelected: String?
+    @Published var reviewSelected: String?
+    @Published var testSelected: String?
+    @Published var testCorrections: [String: ClickTask] = [:]
+    @Published var testSaved = 0
     @Published var testResult: RunResult?
     @Published var testRunning = false
     @Published var testError: String?
@@ -85,7 +92,12 @@ final class AppModel: ObservableObject {
     func runTest() async {
         testRunning = true
         testError = nil
-        do { testResult = try await testDay(testDate, model: testModel) } catch { testError = error.localizedDescription }
+        do {
+            testResult = try await testDay(testDate, model: testModel)
+            testSelected = nil
+            testCorrections = [:]
+            testSaved = 0
+        } catch { testError = error.localizedDescription }
         testRunning = false
     }
 

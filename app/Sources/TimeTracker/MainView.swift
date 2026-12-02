@@ -1,40 +1,168 @@
 import SwiftUI
 import TimeTrackerCore
 
-/// The main window: a sidebar of sections, each with an inspector on the right.
+/// The main window. One toolbar spans the full width and never changes between pages; under it sit the
+/// sidebar, the page and the inspector, each resizable, with the sidebar and inspector collapsible.
 struct MainView: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
-        NavigationSplitView {
-            List(selection: Binding(get: { model.section }, set: { if let s = $0 { model.section = s } })) {
-                Section {
-                    ForEach([AppSection.today, .review]) { s in
-                        Label(s.title, systemImage: s.symbol)
-                            .badge(s == .review ? model.reviewItems.count : 0)
-                            .tag(s)
-                    }
-                }
-                Section("Tuning") {
-                    ForEach([AppSection.testDay, .rules]) { s in
-                        Label(s.title, systemImage: s.symbol).tag(s)
-                    }
-                }
+        HSplitView {
+            if model.showSidebar {
+                SidebarView()
+                    .frame(minWidth: 180, idealWidth: 210, maxWidth: 300)
             }
-            .navigationSplitViewColumnWidth(min: 180, ideal: 210)
-            .safeAreaInset(edge: .bottom) { SidebarStatus().padding(10) }
-        } detail: {
-            switch model.section {
-            case .today: TodayView()
-            case .review: ReviewView()
-            case .testDay: TestDayView()
-            case .rules: RulesView()
+            page
+                .frame(minWidth: 480, maxWidth: .infinity, maxHeight: .infinity)
+            if model.showInspector {
+                InspectorPane()
+                    .frame(minWidth: 280, idealWidth: 360, maxWidth: 540, maxHeight: .infinity)
             }
         }
+        .navigationTitle(model.section.title)
+        .navigationSubtitle(subtitle)
+        .toolbar { MainToolbar() }
         .frame(minWidth: 900, minHeight: 560)
         .onAppear { model.mainWindowOpened() }
         .onDisappear { model.mainWindowClosed() }
         .task { await model.refresh() }
+    }
+
+    @ViewBuilder var page: some View {
+        switch model.section {
+        case .today: TodayView()
+        case .review: ReviewView()
+        case .testDay: TestDayView()
+        case .rules: RulesView()
+        }
+    }
+
+    var subtitle: String {
+        switch model.section {
+        case .today:
+            return "\(fmtDuration(model.trackedToday)) tracked" + (model.lastRun.map { " · synced \($0.formatted(date: .omitted, time: .shortened))" } ?? "")
+        case .review: return model.reviewItems.isEmpty ? "All caught up" : "\(model.reviewItems.count) waiting"
+        case .testDay: return model.testResult.map { "\($0.day) · \($0.model.capitalized)" } ?? "Nothing is posted"
+        case .rules: return "Plain-English rules Claude follows"
+        }
+    }
+}
+
+struct SidebarView: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        List(selection: Binding(get: { model.section }, set: { if let s = $0 { model.section = s } })) {
+            Section {
+                ForEach([AppSection.today, .review]) { s in
+                    Label(s.title, systemImage: s.symbol)
+                        .badge(s == .review ? model.reviewItems.count : 0)
+                        .tag(s)
+                }
+            }
+            Section("Tuning") {
+                ForEach([AppSection.testDay, .rules]) { s in
+                    Label(s.title, systemImage: s.symbol).tag(s)
+                }
+            }
+        }
+        .listStyle(.sidebar)
+        .safeAreaInset(edge: .bottom) { SidebarStatus().padding(10) }
+    }
+}
+
+/// The same controls on every page, in the same places.
+struct MainToolbar: ToolbarContent {
+    @EnvironmentObject var model: AppModel
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .navigation) {
+            Button { withAnimation(.snappy) { model.showSidebar.toggle() } } label: {
+                Label("Sidebar", systemImage: "sidebar.left")
+            }
+            .help(model.showSidebar ? "Hide sidebar" : "Show sidebar")
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Menu {
+                if model.isPaused {
+                    Button("Resume Recording") { model.resume() }
+                } else {
+                    Button("Pause for 30 Minutes") { model.pause(minutes: 30) }
+                    Button("Pause for 1 Hour") { model.pause(minutes: 60) }
+                    Button("Pause Until Tomorrow") { model.pause(minutes: nil) }
+                }
+            } label: {
+                Label(model.isPaused ? "Resume" : "Pause", systemImage: model.isPaused ? "play.fill" : "pause.fill")
+            }
+            .help(model.isPaused ? "Resume recording" : "Pause recording")
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Button { Task { await model.runMatcher() } } label: {
+                Label("Sync Now", systemImage: "arrow.triangle.2.circlepath")
+            }
+            .disabled(!model.config.postsToClickUp || model.running)
+            .help(model.config.postsToClickUp ? "Match new activity and post confident entries now"
+                                              : "Turn on posting in Settings › Matching to sync")
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Button { withAnimation(.snappy) { model.showInspector.toggle() } } label: {
+                Label("Inspector", systemImage: "sidebar.right")
+            }
+            .help(model.showInspector ? "Hide inspector" : "Show inspector")
+        }
+    }
+}
+
+/// The right-hand panel: details of whatever is selected on the current page.
+struct InspectorPane: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        Group {
+            switch model.section {
+            case .today:
+                if let id = model.todaySelected, let e = model.todayEntries.first(where: { $0.id == id }) {
+                    EntryInspector(entry: e)
+                } else { empty("Select an entry to see its details.") }
+            case .review:
+                if let id = model.reviewSelected, let item = model.reviewItems.first(where: { $0.id == id }) {
+                    ReviewInspector(item: item) { model.reviewSelected = model.reviewItems.first(where: { $0.id != id })?.id }
+                        .id(item.id)
+                } else { empty("Select an entry to choose its task.") }
+            case .testDay:
+                if let id = model.testSelected, let r = testRows(model.testResult).first(where: { $0.id == id })?.row {
+                    TestInspector(row: r, correction: model.testCorrections[r.id]) { task in
+                        model.testCorrections[r.id] = task
+                        Rules.addCorrection(r, chosen: task)
+                        model.testSaved += 1
+                    }
+                    .id(r.id)
+                } else { empty("Select a row to see why, and correct it.") }
+            case .rules:
+                RulesHelp()
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(.background.secondary)
+    }
+
+    func empty(_ text: String) -> some View {
+        ContentUnavailableView("No Selection", systemImage: "sidebar.right", description: Text(text))
+    }
+}
+
+/// A glass bar at the top of a page for that page's own controls.
+struct PageBar<Content: View>: View {
+    @ViewBuilder var content: Content
+    var body: some View {
+        GlassGroup(spacing: 10) {
+            HStack(spacing: 10) { content }
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .glassCard(cornerRadius: 16)
+        .padding([.horizontal, .top], 12)
+        .padding(.bottom, 6)
     }
 }
 
@@ -58,45 +186,13 @@ struct SidebarStatus: View {
     }
 }
 
-/// Toolbar items every section shares.
-struct CommonToolbar: ToolbarContent {
-    @EnvironmentObject var model: AppModel
-
-    // Separate items, so each button gets its own glass shape with space between.
-    var body: some ToolbarContent {
-        ToolbarItem(placement: .primaryAction) {
-            Menu {
-                if model.isPaused {
-                    Button("Resume Recording") { model.resume() }
-                } else {
-                    Button("Pause for 30 Minutes") { model.pause(minutes: 30) }
-                    Button("Pause for 1 Hour") { model.pause(minutes: 60) }
-                    Button("Pause Until Tomorrow") { model.pause(minutes: nil) }
-                }
-            } label: {
-                Label(model.isPaused ? "Resume" : "Pause", systemImage: model.isPaused ? "play.fill" : "pause.fill")
-            }
-            .help(model.isPaused ? "Resume recording" : "Pause recording")
-        }
-        ToolbarItem(placement: .primaryAction) {
-            Button { Task { await model.runMatcher() } } label: {
-                Label("Sync Now", systemImage: "arrow.triangle.2.circlepath")
-            }
-            .disabled(!model.config.postsToClickUp || model.running)
-            .help(model.config.postsToClickUp ? "Match new activity and post confident entries now"
-                                              : "Turn on posting in Settings › Matching to sync")
-        }
-    }
-}
-
 // MARK: - Today
 
 struct TodayView: View {
     @EnvironmentObject var model: AppModel
-    @StateObject private var s = SelectionLocal()
 
     var body: some View {
-        Table(model.todayEntries, selection: $s.selected) {
+        Table(model.todayEntries, selection: $model.todaySelected) {
             TableColumn("Time") { e in Text(timeRange(e.start, e.end)).monospacedDigit() }
                 .width(min: 90, ideal: 100)
             TableColumn("Task") { e in
@@ -110,7 +206,7 @@ struct TodayView: View {
                 .width(min: 70, ideal: 80)
             TableColumn("Logged by") { e in
                 let auto = model.autoEntryIDs.contains(e.id) || e.isAuto
-                Pill(text: auto ? "TimeTracker" : "You", tint: auto ? .accentColor : nil)
+                Pill(text: auto ? "TimeTracker" : "You", tint: auto ? .brandGreen : nil)
             }
             .width(min: 90, ideal: 110)
             TableColumn("Note") { e in Text(e.description).foregroundStyle(.secondary).lineLimit(2) }
@@ -122,22 +218,6 @@ struct TodayView: View {
                                        description: Text(model.hasClickUpToken ? "Entries appear here as they're posted."
                                                          : "Add your ClickUp token in Settings › Accounts."))
             }
-        }
-        .navigationTitle("Today")
-        .navigationSubtitle("\(fmtDuration(model.trackedToday)) tracked" + (model.lastRun.map { " · synced \($0.formatted(date: .omitted, time: .shortened))" } ?? ""))
-        .toolbar {
-            CommonToolbar()
-            ToolbarItem { InspectorToggle(isOn: $s.inspector) }
-        }
-        .inspector(isPresented: $s.inspector) {
-            Group {
-                if let id = s.selected, let e = model.todayEntries.first(where: { $0.id == id }) {
-                    EntryInspector(entry: e)
-                } else {
-                    ContentUnavailableView("No Selection", systemImage: "sidebar.right", description: Text("Select an entry to see its details."))
-                }
-            }
-            .inspectorColumnWidth(min: 280, ideal: 320, max: 420)
         }
     }
 }
@@ -166,27 +246,13 @@ struct EntryInspector: View {
     }
 }
 
-struct InspectorToggle: View {
-    @Binding var isOn: Bool
-    var body: some View {
-        Button { isOn.toggle() } label: { Label("Inspector", systemImage: "sidebar.right") }
-            .help(isOn ? "Hide inspector" : "Show inspector")
-    }
-}
-
-final class SelectionLocal: ObservableObject {
-    @Published var selected: String? = nil
-    @Published var inspector = true
-}
-
 // MARK: - Review
 
 struct ReviewView: View {
     @EnvironmentObject var model: AppModel
-    @StateObject private var s = SelectionLocal()
 
     var body: some View {
-        Table(model.reviewItems, selection: $s.selected) {
+        Table(model.reviewItems, selection: $model.reviewSelected) {
             TableColumn("Time") { r in
                 VStack(alignment: .leading, spacing: 1) {
                     Text(timeRange(r.start, r.end)).monospacedDigit()
@@ -212,25 +278,7 @@ struct ReviewView: View {
                                        description: Text("Entries TimeTracker isn't sure about will wait here for you."))
             }
         }
-        .navigationTitle("Review")
-        .navigationSubtitle(model.reviewItems.isEmpty ? "" : "\(model.reviewItems.count) waiting")
-        .toolbar {
-            CommonToolbar()
-            ToolbarItem { InspectorToggle(isOn: $s.inspector) }
-        }
-        .inspector(isPresented: $s.inspector) {
-            Group {
-                if let id = s.selected, let item = model.reviewItems.first(where: { $0.id == id }) {
-                    ReviewInspector(item: item) { s.selected = nil }
-                        .id(item.id)
-                } else {
-                    ContentUnavailableView("No Selection", systemImage: "sidebar.right",
-                                           description: Text("Select an entry to choose its task."))
-                }
-            }
-            .inspectorColumnWidth(min: 320, ideal: 380, max: 520)
-        }
-        .onAppear { if s.selected == nil { s.selected = model.reviewItems.first?.id } }
+        .onAppear { if model.reviewSelected == nil { model.reviewSelected = model.reviewItems.first?.id } }
     }
 }
 
@@ -288,20 +336,33 @@ final class ReviewInspectorLocal: ObservableObject {
 
 // MARK: - Test a Day
 
+func testRows(_ result: RunResult?) -> [TestRow] {
+    guard let r = result else { return [] }
+    return (r.posted.map { TestRow(row: $0, bucket: "Auto") } + r.review.map { TestRow(row: $0, bucket: "Ask") }
+            + r.personal.map { TestRow(row: $0, bucket: "Skip") }).sorted { $0.row.start < $1.row.start }
+}
+
 struct TestDayView: View {
     @EnvironmentObject var model: AppModel
-    @StateObject private var s = TestDayLocal()
-
-    var rows: [TestRow] {
-        guard let r = model.testResult else { return [] }
-        return (r.posted.map { TestRow(row: $0, bucket: "Auto") } + r.review.map { TestRow(row: $0, bucket: "Ask") }
-                + r.personal.map { TestRow(row: $0, bucket: "Skip") }).sorted { $0.row.start < $1.row.start }
-    }
 
     var body: some View {
         VStack(spacing: 0) {
-            if let r = model.testResult { TestSummary(result: r, corrections: s.saved).padding() }
-            Table(rows, selection: $s.selected) {
+            PageBar {
+                DatePicker("Day", selection: $model.testDate, in: ...Date(), displayedComponents: .date)
+                    .fixedSize()
+                Picker("Model", selection: $model.testModel) {
+                    ForEach(models, id: \.0) { Text($0.1).tag($0.0) }
+                }
+                .fixedSize()
+                Spacer()
+                if model.testRunning { ProgressView().controlSize(.small) }
+                Button { Task { await model.runTest() } } label: { Label("Run Test", systemImage: "play.fill") }
+                    .buttonStyle(BrandPillButtonStyle())
+                    .keyboardShortcut(.return, modifiers: .command)
+                    .disabled(model.testRunning)
+            }
+            if let r = model.testResult { TestSummary(result: r, corrections: model.testSaved).padding(.horizontal, 12).padding(.vertical, 6) }
+            Table(testRows(model.testResult), selection: $model.testSelected) {
                 TableColumn("Time") { r in Text(timeRange(r.row.start, r.row.end)).monospacedDigit() }.width(min: 90, ideal: 100)
                 TableColumn("Min") { r in Text("\(Int(r.row.minutes.rounded()))").monospacedDigit() }.width(min: 34, ideal: 40)
                 TableColumn("Would") { r in
@@ -310,8 +371,7 @@ struct TestDayView: View {
                 .width(min: 50, ideal: 56)
                 TableColumn("Suggested") { r in
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(s.corrections[r.id]?.name ?? (r.row.taskName.isEmpty ? r.row.kind : r.row.taskName))
-                            .strikethrough(false)
+                        Text(model.testCorrections[r.id]?.name ?? (r.row.taskName.isEmpty ? r.row.kind : r.row.taskName))
                         Text(r.row.description).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                     }
                 }
@@ -330,52 +390,13 @@ struct TestDayView: View {
             }
             .overlay {
                 if model.testResult == nil && !model.testRunning {
-                    ContentUnavailableView {
-                        Label("Test a Day", systemImage: "checkmark.seal")
-                    } description: {
-                        Text("Pick a day and a model in the toolbar, then Run. Nothing is posted; each entry is shown next to what your own timer said.")
-                    } actions: {
-                        Button("Run Test") { Task { await model.runTest() } }.glassProminentButton()
-                    }
+                    ContentUnavailableView("Test a Day", systemImage: "checkmark.seal",
+                                           description: Text("Pick a day and a model above, then Run Test. Nothing is posted; each entry is shown next to what your own timer said."))
                 } else if model.testRunning {
                     ProgressView("Asking Claude about \(model.testDate.formatted(date: .abbreviated, time: .omitted))…")
                         .padding(24).glassCard()
                 }
             }
-        }
-        .navigationTitle("Test a Day")
-        .toolbar {
-            ToolbarItemGroup(placement: .principal) {
-                DatePicker("Day", selection: $model.testDate, in: ...Date(), displayedComponents: .date)
-                    .labelsHidden()
-                Picker("Model", selection: $model.testModel) {
-                    ForEach(models, id: \.0) { Text($0.1).tag($0.0) }
-                }
-                .labelsHidden()
-                .fixedSize()
-            }
-            ToolbarItem(placement: .primaryAction) {
-                Button { Task { await model.runTest() } } label: { Label("Run", systemImage: "play.fill") }
-                    .disabled(model.testRunning)
-                    .keyboardShortcut(.return, modifiers: .command)
-            }
-            ToolbarItem { InspectorToggle(isOn: $s.inspector) }
-        }
-        .inspector(isPresented: $s.inspector) {
-            Group {
-                if let id = s.selected, let r = rows.first(where: { $0.id == id })?.row {
-                    TestInspector(row: r, correction: s.corrections[r.id]) { task in
-                        s.corrections[r.id] = task
-                        Rules.addCorrection(r, chosen: task)
-                        s.saved += 1
-                    }
-                    .id(r.id)
-                } else {
-                    ContentUnavailableView("No Selection", systemImage: "sidebar.right",
-                                           description: Text("Select a row to see why, and correct it."))
-                }
-            }
-            .inspectorColumnWidth(min: 320, ideal: 380, max: 520)
         }
         .alert("Test failed", isPresented: Binding(get: { model.testError != nil }, set: { if !$0 { model.testError = nil } })) {
             Button("OK", role: .cancel) {}
@@ -385,12 +406,6 @@ struct TestDayView: View {
 
 struct TestRow: Identifiable { let row: EntryRow; let bucket: String; var id: String { row.id } }
 
-final class TestDayLocal: ObservableObject {
-    @Published var selected: String? = nil
-    @Published var inspector = true
-    @Published var corrections: [String: ClickTask] = [:]
-    @Published var saved = 0
-}
 
 struct TestSummary: View {
     let result: RunResult
@@ -461,22 +476,25 @@ struct RulesView: View {
     @StateObject private var s = RulesLocal()
 
     var body: some View {
-        TextEditor(text: $s.text)
-            .font(.system(.body, design: .monospaced))
-            .scrollContentBackground(.hidden)
-            .padding()
-            .onChange(of: s.text) { _ in s.saved = false }
-            .navigationTitle("Rules")
-            .navigationSubtitle(s.saved ? "Plain-English rules Claude follows · saved to iCloud" : "Unsaved changes")
-            .toolbar {
-                ToolbarItemGroup(placement: .primaryAction) {
-                    Button { load() } label: { Label("Revert", systemImage: "arrow.uturn.backward") }.disabled(s.saved)
-                    Button { save() } label: { Label("Save", systemImage: "square.and.arrow.down") }
-                        .keyboardShortcut("s")
-                        .disabled(s.saved)
-                }
+        VStack(spacing: 0) {
+            PageBar {
+                Label(s.saved ? "Saved to iCloud Drive" : "Unsaved changes",
+                      systemImage: s.saved ? "checkmark.icloud" : "pencil.circle")
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Revert") { load() }.glassButton().disabled(s.saved)
+                Button("Save") { save() }
+                    .buttonStyle(BrandPillButtonStyle())
+                    .keyboardShortcut("s")
+                    .disabled(s.saved)
             }
-            .onAppear(perform: load)
+            TextEditor(text: $s.text)
+                .font(.system(.body, design: .monospaced))
+                .scrollContentBackground(.hidden)
+                .padding(12)
+                .onChange(of: s.text) { _ in s.saved = false }
+        }
+        .onAppear(perform: load)
     }
 
     func load() {
@@ -489,6 +507,23 @@ struct RulesView: View {
         try? FileManager.default.createDirectory(at: Paths.sharedDir, withIntermediateDirectories: true)
         try? s.text.write(to: Paths.rulesFile, atomically: true, encoding: .utf8)
         s.saved = true
+    }
+}
+
+/// Inspector for the Rules page: how rules work.
+struct RulesHelp: View {
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("How rules work").font(.title3.weight(.semibold))
+                Text("Claude reads these every time it matches your activity, and follows them over its own judgment.")
+                Text("Write them the way you'd explain it to a new teammate, for example:")
+                Text("• Frame.io reviews for NGTL projects go to that project's Post-Production Review.\n• Anything in the n8n-workflows folder is Automating.")
+                    .font(.callout).foregroundStyle(.secondary)
+                Text("Corrections you make in Review and Test a Day are added at the bottom automatically.")
+            }
+            .padding()
+        }
     }
 }
 
