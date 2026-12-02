@@ -50,7 +50,7 @@ struct SidebarView: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
-        List(selection: Binding(get: { model.section }, set: { if let s = $0 { model.section = s } })) {
+        List(selection: $model.sidebarSelection) {
             Section {
                 ForEach([AppSection.today, .review]) { s in
                     Label(s.title, systemImage: s.symbol)

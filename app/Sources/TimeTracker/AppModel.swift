@@ -28,7 +28,13 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
 /// Everything the menu bar panel and windows show, and the actions behind their buttons.
 @MainActor
 final class AppModel: ObservableObject {
-    @Published var section: AppSection = .today
+    /// The sidebar's selection, bound straight to the sidebar list (the standard pattern; a computed
+    /// binding here made the list push stale selections back).
+    @Published var sidebarSelection: AppSection? = .today
+    var section: AppSection {
+        get { sidebarSelection ?? .today }
+        set { sidebarSelection = newValue }
+    }
     @Published var showSidebar = true
     @Published var showInspector = true
     @Published var todaySelected: String?
