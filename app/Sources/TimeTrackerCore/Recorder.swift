@@ -132,19 +132,30 @@ public final class Recorder {
         }
         if let cached = webAreas[pid], CFEqual(cached.window, window), let page = read(cached.area) { return page }
 
-        // Find the page: breadth-first, a few hundred elements at most, not descending into the page itself.
+        // Find the pages: breadth-first, a few hundred elements at most, not descending into a page.
+        // Some apps (Claude) have several, e.g. a title-bar page called "Claude" and the main page;
+        // prefer the one whose title isn't just the app's name, then the one with the longest address.
         var queue: [AXUIElement] = [window]
         var seen = 0
-        while !queue.isEmpty && seen < 400 {
+        var found: [(area: AXUIElement, title: String, url: String)] = []
+        while !queue.isEmpty && seen < 500 {
             let e = queue.removeFirst()
             seen += 1
             if Self.attr(e, kAXRoleAttribute) as? String == "AXWebArea" {
-                webAreas[pid] = (window, e)
-                return read(e)
+                if let page = read(e) { found.append((e, page.0, page.1)) }
+                continue
             }
             queue += (Self.attr(e, kAXChildrenAttribute) as? [AXUIElement]) ?? []
         }
-        return nil
+        let appName = NSRunningApplication(processIdentifier: pid)?.localizedName ?? ""
+        let best = found.max { a, b in
+            let aTitled = !a.title.isEmpty && a.title != appName, bTitled = !b.title.isEmpty && b.title != appName
+            if aTitled != bTitled { return !aTitled }
+            return a.url.count < b.url.count
+        }
+        guard let best else { return nil }
+        webAreas[pid] = (window, best.area)
+        return (best.title, best.url)
     }
 
     public func currentSample() -> Sample {
