@@ -109,7 +109,7 @@ struct MainToolbar: ToolbarContent {
 struct InspectorPane: View {
     @EnvironmentObject var model: AppModel
 
-    var body: some View {
+    var content: some View {
         Group {
             switch model.section {
             case .today:
@@ -135,6 +135,16 @@ struct InspectorPane: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    var body: some View {
+        // Give the contents exactly the space the window has. Without this, the task list inside
+        // reports the height of every task and stretches the whole window layout off-screen.
+        GeometryReader { geo in
+            content
+                .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+                .clipped()
+        }
     }
 
     func empty(_ text: String) -> some View {
