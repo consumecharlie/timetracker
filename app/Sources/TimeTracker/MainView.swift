@@ -1,29 +1,25 @@
 import SwiftUI
 import TimeTrackerCore
 
-/// The main window. One toolbar spans the full width and never changes between pages; under it sit the
-/// sidebar, the page and the inspector, each resizable, with the sidebar and inspector collapsible.
+/// The main window: Apple's standard sidebar layout (NavigationSplitView) with the system inspector.
+/// The toolbar holds the same buttons on every page; page-specific controls sit in a bar on the page.
 struct MainView: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
-        HSplitView {
-            if model.showSidebar {
-                SidebarView()
-                    .frame(minWidth: 180, idealWidth: 210, maxWidth: 300)
-            }
+        NavigationSplitView {
+            SidebarView()
+                .navigationSplitViewColumnWidth(min: 180, ideal: 210, max: 300)
+        } detail: {
             page
-                .frame(minWidth: 480, maxWidth: .infinity, maxHeight: .infinity)
-            if model.showInspector {
-                InspectorPane()
-                    .frame(minWidth: 280, idealWidth: 360, maxWidth: 540, maxHeight: .infinity)
-            }
+                .navigationTitle(model.section.title)
+                .navigationSubtitle(subtitle)
+                .toolbar { MainToolbar() }
+                .inspector(isPresented: $model.showInspector) {
+                    InspectorPane()
+                        .inspectorColumnWidth(min: 280, ideal: 340, max: 520)
+                }
         }
-        .navigationTitle(model.section.title)
-        .navigationSubtitle(subtitle)
-        .toolbar { MainToolbar() }
-        // A real bar across the top: the panes start below it instead of running up behind it.
-        .toolbarBackground(.visible, for: .windowToolbar)
         .frame(minWidth: 900, minHeight: 560)
         .onAppear { model.mainWindowOpened() }
         .onDisappear { model.mainWindowClosed() }
@@ -73,17 +69,11 @@ struct SidebarView: View {
     }
 }
 
-/// The same controls on every page, in the same places.
+/// The same buttons on every page, in the same places (the sidebar toggle comes from the system).
 struct MainToolbar: ToolbarContent {
     @EnvironmentObject var model: AppModel
 
     var body: some ToolbarContent {
-        ToolbarItem(placement: .navigation) {
-            Button { withAnimation(.snappy) { model.showSidebar.toggle() } } label: {
-                Label("Sidebar", systemImage: "sidebar.left")
-            }
-            .help(model.showSidebar ? "Hide sidebar" : "Show sidebar")
-        }
         ToolbarItem(placement: .primaryAction) {
             Menu {
                 if model.isPaused {
@@ -145,7 +135,6 @@ struct InspectorPane: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(.background.secondary, ignoresSafeAreaEdges: [])
     }
 
     func empty(_ text: String) -> some View {
