@@ -495,7 +495,6 @@ struct RulesView: View {
                 .font(.system(.body, design: .monospaced))
                 .scrollContentBackground(.hidden)
                 .padding(12)
-                .onChange(of: s.text) { _ in s.saved = false }
         }
         .onAppear(perform: load)
     }
@@ -503,13 +502,13 @@ struct RulesView: View {
     func load() {
         Rules.ensureExists()
         s.text = (try? String(contentsOf: Paths.rulesFile, encoding: .utf8)) ?? ""
-        s.saved = true
+        s.original = s.text
     }
 
     func save() {
         try? FileManager.default.createDirectory(at: Paths.sharedDir, withIntermediateDirectories: true)
         try? s.text.write(to: Paths.rulesFile, atomically: true, encoding: .utf8)
-        s.saved = true
+        s.original = s.text
     }
 }
 
@@ -532,5 +531,7 @@ struct RulesHelp: View {
 
 final class RulesLocal: ObservableObject {
     @Published var text = ""
-    @Published var saved = true
+    @Published var original = ""
+    /// Unsaved only when the text really differs from what's on disk.
+    var saved: Bool { text == original }
 }
