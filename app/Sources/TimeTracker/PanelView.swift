@@ -144,10 +144,9 @@ struct PanelView: View {
 
 /// One entry TimeTracker wasn't sure about: accept, pick another task, or dismiss.
 struct ReviewRow: View {
+    @StateObject private var s = ReviewRowLocal()
     @EnvironmentObject var model: AppModel
     let item: EntryRow
-    @State private var chosen: ClickTask?
-    @State private var busy = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -161,16 +160,16 @@ struct ReviewRow: View {
             Text(item.description).font(.caption).foregroundStyle(.secondary).lineLimit(2)
             HStack {
                 TaskPicker(selection: Binding(
-                    get: { chosen ?? model.catalog?.tasks[item.taskID] },
-                    set: { chosen = $0 }))
+                    get: { s.chosen ?? model.catalog?.tasks[item.taskID] },
+                    set: { s.chosen = $0 }))
                 Spacer()
-                if busy {
+                if s.busy {
                     ProgressView().controlSize(.small)
                 } else {
-                    Button { Task { busy = true; await model.accept(item, task: chosen); busy = false } } label: {
+                    Button { Task { s.busy = true; await model.accept(item, task: s.chosen); s.busy = false } } label: {
                         Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
                     }
-                    .disabled((chosen ?? model.catalog?.tasks[item.taskID]) == nil)
+                    .disabled((s.chosen ?? model.catalog?.tasks[item.taskID]) == nil)
                     .help("Log this time")
                     Button { model.dismiss(item) } label: {
                         Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
@@ -187,14 +186,13 @@ struct ReviewRow: View {
 
 /// A button showing the chosen task; click to search all your tasks.
 struct TaskPicker: View {
+    @StateObject private var s = TaskPickerLocal()
     @EnvironmentObject var model: AppModel
     @Binding var selection: ClickTask?
-    @State private var open = false
-    @State private var query = ""
 
     var body: some View {
         Button {
-            open = true
+            s.open = true
         } label: {
             HStack(spacing: 4) {
                 Text(selection.map { $0.name } ?? "Choose a task…").lineLimit(1)
@@ -202,13 +200,13 @@ struct TaskPicker: View {
             }
             .frame(maxWidth: 220, alignment: .leading)
         }
-        .popover(isPresented: $open, arrowEdge: .bottom) {
+        .popover(isPresented: $s.open, arrowEdge: .bottom) {
             VStack(spacing: 6) {
-                TextField("Search tasks", text: $query).textFieldStyle(.roundedBorder)
+                TextField("Search tasks", text: $s.query).textFieldStyle(.roundedBorder)
                 List(filtered, id: \.id) { t in
                     Button {
                         selection = t
-                        open = false
+                        s.open = false
                     } label: {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(t.name)
@@ -227,11 +225,23 @@ struct TaskPicker: View {
 
     var filtered: [ClickTask] {
         let all = model.catalog?.ranked ?? []
-        let words = query.lowercased().split(separator: " ")
+        let words = s.query.lowercased().split(separator: " ")
         guard !words.isEmpty else { return Array(all.prefix(200)) }
         return all.filter { t in
             let hay = (t.name + " " + t.location).lowercased()
             return words.allSatisfy { hay.contains($0) }
         }
     }
+}
+
+/// View-local state (an ObservableObject instead of @State, which needs Xcode's macro plugin).
+final class ReviewRowLocal: ObservableObject {
+    @Published var chosen: ClickTask? = nil
+    @Published var busy = false
+}
+
+/// View-local state (an ObservableObject instead of @State, which needs Xcode's macro plugin).
+final class TaskPickerLocal: ObservableObject {
+    @Published var open = false
+    @Published var query = ""
 }

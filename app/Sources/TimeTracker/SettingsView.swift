@@ -63,9 +63,8 @@ struct GeneralTab: View {
 // MARK: - Matching
 
 struct MatchingTab: View {
+    @StateObject private var s = MatchingTabLocal()
     @EnvironmentObject var model: AppModel
-    @State private var undoDay = Date()
-    @State private var undoResult = ""
 
     var body: some View {
         Form {
@@ -102,15 +101,15 @@ struct MatchingTab: View {
             }
             Section("Undo") {
                 HStack {
-                    DatePicker("Delete everything TimeTracker posted on", selection: $undoDay, displayedComponents: .date)
+                    DatePicker("Delete everything TimeTracker posted on", selection: $s.undoDay, displayedComponents: .date)
                     Button("Delete…", role: .destructive) {
                         Task {
-                            let n = await model.undo(day: undoDay)
-                            undoResult = "Deleted \(n) entr\(n == 1 ? "y" : "ies")."
+                            let n = await model.undo(day: s.undoDay)
+                            s.undoResult = "Deleted \(n) entr\(n == 1 ? "y" : "ies")."
                         }
                     }
                 }
-                if !undoResult.isEmpty { Text(undoResult).font(.caption).foregroundStyle(.secondary) }
+                if !s.undoResult.isEmpty { Text(s.undoResult).font(.caption).foregroundStyle(.secondary) }
             }
         }
         .formStyle(.grouped)
@@ -120,36 +119,32 @@ struct MatchingTab: View {
 // MARK: - Test a Day
 
 struct TestDayTab: View {
+    @StateObject private var s = TestDayTabLocal()
     @EnvironmentObject var model: AppModel
-    @State private var day = Calendar.current.date(byAdding: .day, value: -1, to: Date())!
-    @State private var testModel = "opus"
-    @State private var result: RunResult?
-    @State private var running = false
-    @State private var error: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Drafts a whole day without posting anything, and checks each entry against what you logged by hand.")
                 .foregroundStyle(.secondary)
             HStack {
-                DatePicker("Day", selection: $day, in: ...Date(), displayedComponents: .date).fixedSize()
-                Picker("Model", selection: $testModel) { ForEach(models, id: \.0) { Text($0.1).tag($0.0) } }.fixedSize()
-                Button(running ? "Running…" : "Run test") {
+                DatePicker("Day", selection: $s.day, in: ...Date(), displayedComponents: .date).fixedSize()
+                Picker("Model", selection: $s.testModel) { ForEach(models, id: \.0) { Text($0.1).tag($0.0) } }.fixedSize()
+                Button(s.running ? "Running…" : "Run test") {
                     Task {
-                        running = true; error = nil
-                        do { result = try await model.testDay(day, model: testModel) } catch { self.error = error.localizedDescription }
-                        running = false
+                        s.running = true; s.errorText = nil
+                        do { s.result = try await model.testDay(s.day, model: s.testModel) } catch { s.errorText = error.localizedDescription }
+                        s.running = false
                     }
                 }
-                .disabled(running)
-                if running { ProgressView().controlSize(.small) }
+                .disabled(s.running)
+                if s.running { ProgressView().controlSize(.small) }
             }
-            if let error { Text(error).foregroundStyle(.red).font(.callout) }
-            if let r = result { TestResultView(result: r) }
+            if let errorText = s.errorText { Text(errorText).foregroundStyle(.red).font(.callout) }
+            if let r = s.result { TestResultView(result: r) }
             Spacer(minLength: 0)
         }
         .padding()
-        .onAppear { testModel = model.config.model }
+        .onAppear { s.testModel = model.config.model }
     }
 }
 
@@ -209,10 +204,8 @@ struct TestResultView: View {
 // MARK: - Accounts
 
 struct AccountsTab: View {
+    @StateObject private var s = AccountsTabLocal()
     @EnvironmentObject var model: AppModel
-    @State private var clickUpToken = ""
-    @State private var claudeToken = ""
-    @State private var saving = false
 
     var body: some View {
         Form {
@@ -222,15 +215,15 @@ struct AccountsTab: View {
                         .foregroundStyle(model.hasClickUpToken ? .green : .secondary)
                     Text(model.hasClickUpToken ? "Connected" + (model.clickUpUser.map { " as \($0)" } ?? "") : "Not connected")
                 }
-                SecureField("Personal API token (starts with pk_)", text: $clickUpToken)
+                SecureField("Personal API token (starts with pk_)", text: $s.clickUpToken)
                 HStack {
                     Text("ClickUp › your avatar › Settings › Apps › API Token").font(.caption).foregroundStyle(.secondary)
                     Spacer()
-                    if saving { ProgressView().controlSize(.small) }
+                    if s.saving { ProgressView().controlSize(.small) }
                     Button("Save") {
-                        Task { saving = true; await model.saveClickUpToken(clickUpToken); clickUpToken = ""; saving = false }
+                        Task { s.saving = true; await model.saveClickUpToken(s.clickUpToken); s.clickUpToken = ""; s.saving = false }
                     }
-                    .disabled(clickUpToken.isEmpty || saving)
+                    .disabled(s.clickUpToken.isEmpty || s.saving)
                 }
                 Button("Reload my task list") { Task { await model.loadCatalog(force: true) } }
                     .disabled(!model.hasClickUpToken)
@@ -247,14 +240,14 @@ struct AccountsTab: View {
                     Text("Install it in Terminal with:  curl -fsSL https://claude.ai/install.sh | bash   then run  claude  once to sign in.")
                         .font(.caption).textSelection(.enabled)
                 }
-                SecureField("Sign-in token for background runs (optional)", text: $claudeToken)
+                SecureField("Sign-in token for background runs (optional)", text: $s.claudeToken)
                 HStack {
                     Text(Keychain.get(Keychain.claudeToken) != nil ? "A token is saved."
                          : "Run  claude setup-token  in Terminal and paste the token here if background runs can't sign in.")
                         .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                     Spacer()
-                    Button("Save") { Keychain.set(Keychain.claudeToken, claudeToken); claudeToken = "" }
-                        .disabled(claudeToken.isEmpty)
+                    Button("Save") { Keychain.set(Keychain.claudeToken, s.claudeToken); s.claudeToken = "" }
+                        .disabled(s.claudeToken.isEmpty)
                 }
                 let week = UsageLog.totals(since: Date().timeIntervalSince1970 - 7 * 86400)
                 Text("Last 7 days: \(week.runs) runs, \(week.tokens.formatted()) tokens on your Claude plan.")
@@ -268,9 +261,8 @@ struct AccountsTab: View {
 // MARK: - Privacy
 
 struct PrivacyTab: View {
+    @StateObject private var s = PrivacyTabLocal()
     @EnvironmentObject var model: AppModel
-    @State private var newBundle = ""
-    @State private var newHost = ""
 
     var body: some View {
         Form {
@@ -279,13 +271,13 @@ struct PrivacyTab: View {
                     HStack { Text(b); Spacer(); Button("Remove") { model.config.privateBundles.removeAll { $0 == b } } }
                 }
                 HStack {
-                    TextField("App bundle ID, e.g. com.apple.MobileSMS", text: $newBundle)
+                    TextField("App bundle ID, e.g. com.apple.MobileSMS", text: $s.newBundle)
                     Button("Add frontmost app") {
                         if let id = NSWorkspace.shared.runningApplications.first(where: { $0.isActive && $0.bundleIdentifier != Bundle.main.bundleIdentifier })?.bundleIdentifier {
-                            newBundle = id
+                            s.newBundle = id
                         }
                     }
-                    Button("Add") { add(&model.config.privateBundles, &newBundle) }.disabled(newBundle.isEmpty)
+                    Button("Add") { add(&model.config.privateBundles, &s.newBundle) }.disabled(s.newBundle.isEmpty)
                 }
             }
             Section("Never record these websites") {
@@ -293,8 +285,8 @@ struct PrivacyTab: View {
                     HStack { Text(h); Spacer(); Button("Remove") { model.config.privateHosts.removeAll { $0 == h } } }
                 }
                 HStack {
-                    TextField("Domain, e.g. mybank.com", text: $newHost)
-                    Button("Add") { add(&model.config.privateHosts, &newHost) }.disabled(newHost.isEmpty)
+                    TextField("Domain, e.g. mybank.com", text: $s.newHost)
+                    Button("Add") { add(&model.config.privateHosts, &s.newHost) }.disabled(s.newHost.isEmpty)
                 }
             }
             Section {
@@ -315,28 +307,27 @@ struct PrivacyTab: View {
 // MARK: - Rules
 
 struct RulesTab: View {
-    @State private var text = ""
-    @State private var saved = true
+    @StateObject private var s = RulesTabLocal()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Plain-English rules Claude follows when it picks a task. Your corrections from review are added at the bottom automatically.")
                 .foregroundStyle(.secondary)
-            TextEditor(text: $text)
+            TextEditor(text: $s.text)
                 .font(.system(.body, design: .monospaced))
-                .onChange(of: text) { _ in saved = false }
+                .onChange(of: s.text) { _ in s.saved = false }
             HStack {
-                Text(saved ? "Saved to iCloud Drive › TimeTracker › rules.md" : "Unsaved changes")
+                Text(s.saved ? "Saved to iCloud Drive › TimeTracker › rules.md" : "Unsaved changes")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Button("Revert") { load() }.disabled(saved)
+                Button("Revert") { load() }.disabled(s.saved)
                 Button("Save") {
                     try? FileManager.default.createDirectory(at: Paths.sharedDir, withIntermediateDirectories: true)
-                    try? text.write(to: Paths.rulesFile, atomically: true, encoding: .utf8)
-                    saved = true
+                    try? s.text.write(to: Paths.rulesFile, atomically: true, encoding: .utf8)
+                    s.saved = true
                 }
                 .keyboardShortcut("s")
-                .disabled(saved)
+                .disabled(s.saved)
             }
         }
         .padding()
@@ -345,7 +336,41 @@ struct RulesTab: View {
 
     func load() {
         Rules.ensureExists()
-        text = (try? String(contentsOf: Paths.rulesFile, encoding: .utf8)) ?? ""
-        saved = true
+        s.text = (try? String(contentsOf: Paths.rulesFile, encoding: .utf8)) ?? ""
+        s.saved = true
     }
+}
+
+/// View-local state (an ObservableObject instead of @State, which needs Xcode's macro plugin).
+final class MatchingTabLocal: ObservableObject {
+    @Published var undoDay = Date()
+    @Published var undoResult = ""
+}
+
+/// View-local state (an ObservableObject instead of @State, which needs Xcode's macro plugin).
+final class TestDayTabLocal: ObservableObject {
+    @Published var day = Calendar.current.date(byAdding: .day, value: -1, to: Date())!
+    @Published var testModel = "opus"
+    @Published var result: RunResult? = nil
+    @Published var running = false
+    @Published var errorText: String? = nil
+}
+
+/// View-local state (an ObservableObject instead of @State, which needs Xcode's macro plugin).
+final class AccountsTabLocal: ObservableObject {
+    @Published var clickUpToken = ""
+    @Published var claudeToken = ""
+    @Published var saving = false
+}
+
+/// View-local state (an ObservableObject instead of @State, which needs Xcode's macro plugin).
+final class PrivacyTabLocal: ObservableObject {
+    @Published var newBundle = ""
+    @Published var newHost = ""
+}
+
+/// View-local state (an ObservableObject instead of @State, which needs Xcode's macro plugin).
+final class RulesTabLocal: ObservableObject {
+    @Published var text = ""
+    @Published var saved = true
 }
