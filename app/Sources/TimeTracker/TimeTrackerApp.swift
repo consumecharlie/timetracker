@@ -9,7 +9,11 @@ struct TimeTrackerApp: App {
         MenuBarExtra {
             PanelView().environmentObject(model)
         } label: {
-            Image(nsImage: MenuBarIcon.image(paused: model.isPaused, needsReview: !model.reviewItems.isEmpty))
+            // SF Symbols: drawn for menu bar size and tinted by macOS for light and dark menu bars.
+            Image(systemName: model.isPaused ? "pause.circle.fill" : "clock.fill")
+            if !model.reviewItems.isEmpty {
+                Text("\(model.reviewItems.count)")  // entries waiting for a look
+            }
         }
         .menuBarExtraStyle(.window)
 
