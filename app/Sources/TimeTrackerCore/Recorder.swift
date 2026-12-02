@@ -1,0 +1,155 @@
+import AppKit
+import ApplicationServices
+
+/// Notes what's in front of you every few seconds and appends it to this Mac's file in iCloud Drive:
+///   TimeTracker/events/<machine>/<YYYY-MM-DD>.jsonl
+/// Metadata only: app, window title, browser URL, idle time. No screenshots, no keystrokes.
+public final class Recorder {
+    public static let sampleInterval: TimeInterval = 5
+    static let heartbeat: TimeInterval = 30
+    static let idleThresholds: [Double] = [30, 120, 300, 600, 1800]
+    static let chromium: Set<String> = [
+        "com.google.Chrome", "com.google.Chrome.beta", "com.google.Chrome.canary", "com.brave.Browser",
+        "com.microsoft.edgemac", "company.thebrowser.Browser", "org.chromium.Chromium", "com.vivaldi.Vivaldi",
+    ]
+
+    public var config: () -> AppConfig
+    public var onSample: ((Sample) -> Void)?
+    var timer: Timer?
+    var scripts: [String: NSAppleScript] = [:]
+    var lastKey = ""
+    var lastBucket = -1
+    var lastWrite = Date.distantPast
+    var wasPaused = false
+    var observers: [NSObjectProtocol] = []
+
+    public init(config: @escaping () -> AppConfig) {
+        self.config = config
+    }
+
+    public static var hasAccessibility: Bool { AXIsProcessTrusted() }
+
+    public static func requestAccessibility() {
+        let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+        _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
+    }
+
+    public func start() {
+        let ws = NSWorkspace.shared.notificationCenter
+        observers.append(ws.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.mark("sleep")
+        })
+        observers.append(ws.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.mark("screen_sleep")
+        })
+        observers.append(ws.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.lastKey = ""
+        })
+        observers.append(DistributedNotificationCenter.default().addObserver(
+            forName: NSNotification.Name("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in
+            self?.mark("locked")
+        })
+        tick()
+        timer = Timer.scheduledTimer(withTimeInterval: Self.sampleInterval, repeats: true) { [weak self] _ in self?.tick() }
+    }
+
+    // MARK: signals
+
+    static func idleSeconds() -> Double {
+        CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
+    }
+
+    static func screenLocked() -> Bool {
+        guard let dict = CGSessionCopyCurrentDictionary() as? [String: Any] else { return false }
+        return (dict["CGSSessionScreenIsLocked"] as? Bool) ?? false
+    }
+
+    static func windowTitle(pid: pid_t) -> String {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.5)
+        var window: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &window) == .success,
+              let win = window, CFGetTypeID(win) == AXUIElementGetTypeID() else { return "" }
+        var title: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(win as! AXUIElement, kAXTitleAttribute as CFString, &title) == .success
+        else { return "" }
+        return (title as? String) ?? ""
+    }
+
+    func browserURL(bundle: String) -> String {
+        let source: String
+        if Self.chromium.contains(bundle) {
+            source = "tell application id \"\(bundle)\" to return URL of active tab of front window"
+        } else if bundle == "com.apple.Safari" {
+            source = "tell application id \"com.apple.Safari\" to return URL of front document"
+        } else {
+            return ""
+        }
+        if scripts[bundle] == nil { scripts[bundle] = NSAppleScript(source: source) }
+        guard let script = scripts[bundle] else { return "" }
+        var error: NSDictionary?
+        let result = script.executeAndReturnError(&error)
+        return error == nil ? (result.stringValue ?? "") : ""
+    }
+
+    public func currentSample() -> Sample {
+        let cfg = config()
+        let idle = Self.idleSeconds()
+        let locked = Self.screenLocked()
+        var s = Sample(ts: (Date().timeIntervalSince1970 * 1000).rounded() / 1000, machine: cfg.machineName,
+                       idle: (idle * 10).rounded() / 10, locked: locked)
+        if !locked, let front = NSWorkspace.shared.frontmostApplication {
+            s.app = front.localizedName ?? ""
+            s.bundle = front.bundleIdentifier ?? ""
+            if Activity.isPrivate(bundle: s.bundle, url: "", cfg) {
+                s.app = "(private)"
+                return s
+            }
+            s.title = Self.windowTitle(pid: front.processIdentifier)
+            s.url = browserURL(bundle: s.bundle)
+            if Activity.isPrivate(bundle: s.bundle, url: s.url, cfg) {
+                s.title = ""
+                s.url = ""
+                s.app = "(private)"
+            }
+        }
+        return s
+    }
+
+    func tick() {
+        let cfg = config()
+        if cfg.isPaused {
+            if !wasPaused { mark("paused") }
+            wasPaused = true
+            return
+        }
+        wasPaused = false
+        let s = currentSample()
+        onSample?(s)
+        let bucket = Self.idleThresholds.firstIndex { s.idle < $0 } ?? Self.idleThresholds.count
+        let key = [s.app, s.bundle, s.title, s.url, String(s.locked)].joined(separator: "\u{1f}")
+        let now = Date()
+        if key != lastKey || bucket != lastBucket || now.timeIntervalSince(lastWrite) >= Self.heartbeat {
+            append([
+                "ts": s.ts, "app": s.app, "bundle": s.bundle, "title": s.title, "url": s.url,
+                "idle": s.idle, "locked": s.locked,
+            ], at: now)
+            lastKey = key
+            lastBucket = bucket
+            lastWrite = now
+        }
+    }
+
+    /// Marks sleep / lock / pause so the matcher knows this Mac went away on purpose.
+    func mark(_ event: String) {
+        let now = Date()
+        append(["ts": now.timeIntervalSince1970, "event": event], at: now)
+        lastKey = ""
+    }
+
+    func append(_ object: [String: Any], at date: Date) {
+        let machine = config().machineName.replacingOccurrences(of: "/", with: "-")
+        let file = Paths.eventsDir.appendingPathComponent(machine).appendingPathComponent("\(Date.dayString(date)).jsonl")
+        Files.appendLine(object, to: file)
+    }
+}

@@ -1,0 +1,213 @@
+import Foundation
+
+public struct Block {
+    public var first: Int
+    public var last: Int
+    public var kind: String          // task, non_work, unclear
+    public var taskID: String
+    public var confidence: Double
+    public var description: String
+    public var reason: String
+}
+
+public struct Usage: Codable {
+    public var inputTokens = 0
+    public var cacheWriteTokens = 0
+    public var cacheReadTokens = 0
+    public var outputTokens = 0
+    public var total: Int { inputTokens + cacheWriteTokens + cacheReadTokens + outputTokens }
+    public init() {}
+}
+
+public struct ClassifierError: LocalizedError {
+    public let message: String
+    public var errorDescription: String? { message }
+}
+
+/// Asks Claude, through Claude Code signed in to your Claude account, which task each stretch belongs to.
+/// Using Claude Code means it runs on your Claude plan instead of API billing.
+public enum Classifier {
+    public static let system = """
+    You turn a computer activity log into ClickUp time entries for Michael at Consume Media, \
+    a video production company. The goal is an honest record of where Michael's own attention went: \
+    reading, writing, reviewing, editing, meeting. Time only appears in the log when he was actively \
+    using a Mac, so every segment is his time.
+
+    You get:
+    - A numbered list of activity segments (time range, app, window title, URL, which Mac).
+    - The ClickUp tasks the time can go to, with how much Michael has used each recently.
+    - Michael's own rules and past corrections. Follow them over your own judgment.
+    - Entries already logged today, for context.
+
+    Group consecutive segments into blocks of one coherent activity and pick a task for each block.
+    - A block is a contiguous run of segments, given as first_segment..last_segment (inclusive). \
+    Blocks must not overlap and must be in order. Every segment belongs to exactly one block.
+    - Prefer fewer, longer blocks. Brief detours (a 1-2 minute Slack check in the middle of an edit) \
+    stay inside the surrounding block unless they are clearly separate work worth their own entry. \
+    A block shorter than about 3 minutes should be rare.
+    - Use specific project tasks when the evidence points at a project (client name, project name, \
+    Frame.io review, a project's ClickUp list, an email thread with that client). Many projects have \
+    tasks with the same name (e.g. "Edit V1"); choose by the project location, not just the name.
+    - Use Michael's standing tasks for general activity: inbox and Slack triage, ClickUp catch-up, \
+    internal meetings, automating, admin. Lean on what he has used most for similar activity.
+    - kind = "non_work" for clearly personal activity (shopping, personal social media, news). \
+    kind = "unclear" when you can't tell what it was for. Otherwise kind = "task" with a task_id \
+    copied exactly from the list.
+    - confidence (0 to 1) is how likely Michael would agree with the task you picked. Be calibrated: \
+    0.9+ only when the log names the project or the activity unmistakably matches a standing task.
+    - description: under 12 words, what he was doing, e.g. "Replied to client email about revisions".
+    - reason: one short sentence on the evidence.
+    """
+
+    public static let schema: [String: Any] = [
+        "type": "object",
+        "properties": [
+            "blocks": [
+                "type": "array",
+                "items": [
+                    "type": "object",
+                    "properties": [
+                        "first_segment": ["type": "integer"],
+                        "last_segment": ["type": "integer"],
+                        "kind": ["type": "string", "enum": ["task", "non_work", "unclear"]],
+                        "task_id": ["type": "string"],
+                        "confidence": ["type": "number"],
+                        "description": ["type": "string"],
+                        "reason": ["type": "string"],
+                    ],
+                    "required": ["first_segment", "last_segment", "kind", "task_id", "confidence", "description", "reason"],
+                    "additionalProperties": false,
+                ],
+            ],
+        ],
+        "required": ["blocks"],
+        "additionalProperties": false,
+    ]
+
+    public static let commonPaths = ["~/.local/bin/claude", "~/.claude/local/claude",
+                                     "/opt/homebrew/bin/claude", "/usr/local/bin/claude"]
+
+    public static func findClaude(_ cfg: AppConfig) -> String? {
+        let candidates = (cfg.claudePath.isEmpty ? [] : [cfg.claudePath]) + commonPaths
+        for c in candidates {
+            let path = (c as NSString).expandingTildeInPath
+            if FileManager.default.isExecutableFile(atPath: path) { return path }
+        }
+        return nil
+    }
+
+    public static func classify(_ segments: [Segment], catalog: Catalog, rules: String, context: String,
+                                cfg: AppConfig, model: String) throws -> ([Block], Usage) {
+        if segments.isEmpty { return ([], Usage()) }
+        guard let claude = findClaude(cfg) else {
+            throw ClassifierError(message: "Claude Code isn't installed on this Mac. See Settings › Accounts.")
+        }
+        let systemText = system + "\n# ClickUp tasks\n" + catalog.describe()
+            + "\n\n# Michael's rules and corrections\n" + (rules.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "(none yet)" : rules)
+        let userText = "# Already logged today\n" + (context.isEmpty ? "(nothing yet)" : context)
+            + "\n\n# Activity segments\n" + Activity.describe(segments)
+
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("tt-claude-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let promptFile = tmp.appendingPathComponent("system.md")
+        try systemText.write(to: promptFile, atomically: true, encoding: .utf8)
+        let schemaJSON = String(data: try JSONSerialization.data(withJSONObject: schema, options: [.sortedKeys]), encoding: .utf8)!
+
+        var env = ProcessInfo.processInfo.environment
+        // An API key would win over your Claude login and bill the API instead.
+        env.removeValue(forKey: "ANTHROPIC_API_KEY")
+        env.removeValue(forKey: "ANTHROPIC_AUTH_TOKEN")
+        if let token = Keychain.get(Keychain.claudeToken) { env["CLAUDE_CODE_OAUTH_TOKEN"] = token }
+        env["PATH"] = (env["PATH"] ?? "/usr/bin:/bin") + ":/usr/local/bin:/opt/homebrew/bin:" + ("~/.local/bin" as NSString).expandingTildeInPath
+
+        let result = try run(claude, [
+            "-p", "Turn the activity segments below into time-entry blocks. Reply only with the structured output.",
+            "--output-format", "json",
+            "--json-schema", schemaJSON,
+            "--system-prompt-file", promptFile.path,
+            "--model", model,
+            "--tools", "",
+            "--strict-mcp-config",
+            "--setting-sources", "user",
+            "--max-turns", "5",
+        ], stdin: userText, cwd: tmp, env: env, timeout: 900)
+
+        guard let out = (try? JSONSerialization.jsonObject(with: result.stdout)) as? [String: Any] else {
+            let err = String(data: result.stderr, encoding: .utf8) ?? ""
+            throw ClassifierError(message: "Claude Code failed (exit \(result.status)): \(err.suffix(800))")
+        }
+        guard result.status == 0, (out["is_error"] as? Bool) != true,
+              let structured = out["structured_output"] as? [String: Any],
+              let raw = structured["blocks"] as? [[String: Any]] else {
+            throw ClassifierError(message: "Claude Code didn't return entries: \(String(describing: out["result"] ?? "").suffix(800))")
+        }
+        var usage = Usage()
+        if let u = out["usage"] as? [String: Any] {
+            usage.inputTokens = (u["input_tokens"] as? NSNumber)?.intValue ?? 0
+            usage.cacheWriteTokens = (u["cache_creation_input_tokens"] as? NSNumber)?.intValue ?? 0
+            usage.cacheReadTokens = (u["cache_read_input_tokens"] as? NSNumber)?.intValue ?? 0
+            usage.outputTokens = (u["output_tokens"] as? NSNumber)?.intValue ?? 0
+        }
+        return (validate(raw, count: segments.count, catalog: catalog), usage)
+    }
+
+    /// Keep blocks that make sense; anything Claude skipped or mangled becomes "unclear".
+    public static func validate(_ raw: [[String: Any]], count n: Int, catalog: Catalog) -> [Block] {
+        func int(_ v: Any?) -> Int { (v as? NSNumber)?.intValue ?? 0 }
+        func unclear(_ a: Int, _ b: Int) -> Block {
+            Block(first: a, last: b, kind: "unclear", taskID: "", confidence: 0,
+                  description: "Unassigned activity", reason: "Not assigned by the model")
+        }
+        var blocks: [Block] = []
+        var coveredTo = -1
+        for r in raw.sorted(by: { int($0["first_segment"]) < int($1["first_segment"]) }) {
+            let first = max(int(r["first_segment"]), coveredTo + 1)
+            let last = min(int(r["last_segment"]), n - 1)
+            if first > last { continue }
+            if first > coveredTo + 1 { blocks.append(unclear(coveredTo + 1, first - 1)) }
+            var kind = r["kind"] as? String ?? "unclear"
+            var taskID = r["task_id"] as? String ?? ""
+            if kind == "task" && catalog.tasks[taskID] == nil { kind = "unclear"; taskID = "" }
+            let conf = min(1, max(0, (r["confidence"] as? NSNumber)?.doubleValue ?? 0))
+            blocks.append(Block(first: first, last: last, kind: kind, taskID: taskID, confidence: conf,
+                                description: (r["description"] as? String ?? "").trimmingCharacters(in: .whitespaces),
+                                reason: (r["reason"] as? String ?? "").trimmingCharacters(in: .whitespaces)))
+            coveredTo = last
+        }
+        if coveredTo < n - 1 { blocks.append(unclear(coveredTo + 1, n - 1)) }
+        return blocks
+    }
+
+    struct ProcessResult { var status: Int32; var stdout: Data; var stderr: Data }
+
+    static func run(_ path: String, _ args: [String], stdin: String, cwd: URL, env: [String: String],
+                    timeout: TimeInterval) throws -> ProcessResult {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: path)
+        p.arguments = args
+        p.currentDirectoryURL = cwd
+        p.environment = env
+        let inPipe = Pipe(), outPipe = Pipe(), errPipe = Pipe()
+        p.standardInput = inPipe
+        p.standardOutput = outPipe
+        p.standardError = errPipe
+        try p.run()
+
+        var out = Data(), err = Data()
+        let group = DispatchGroup()
+        group.enter()
+        DispatchQueue.global().async { out = outPipe.fileHandleForReading.readDataToEndOfFile(); group.leave() }
+        group.enter()
+        DispatchQueue.global().async { err = errPipe.fileHandleForReading.readDataToEndOfFile(); group.leave() }
+        inPipe.fileHandleForWriting.write(Data(stdin.utf8))
+        try? inPipe.fileHandleForWriting.close()
+
+        if group.wait(timeout: .now() + timeout) == .timedOut {
+            p.terminate()
+            throw ClassifierError(message: "Claude Code took longer than \(Int(timeout / 60)) minutes.")
+        }
+        p.waitUntilExit()
+        return ProcessResult(status: p.terminationStatus, stdout: out, stderr: err)
+    }
+}
