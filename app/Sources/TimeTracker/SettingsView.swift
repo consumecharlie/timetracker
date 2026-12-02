@@ -149,14 +149,16 @@ struct TestDayTab: View {
 }
 
 struct TestResultView: View {
+    @EnvironmentObject var model: AppModel
+    @StateObject private var s = TestResultLocal()
     let result: RunResult
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 16) {
                 if let acc = result.accuracy, acc.total > 0 {
-                    Text("Matched you \(Int((acc.agree / acc.total * 100).rounded()))%").font(.title3.weight(.semibold))
-                    Text("\(fmtDuration(acc.agree * 60)) of \(fmtDuration(acc.total * 60)) you logged").foregroundStyle(.secondary)
+                    Text("Agreed with your timer \(Int((acc.agree / acc.total * 100).rounded()))%").font(.title3.weight(.semibold))
+                    Text("of the \(fmtDuration(acc.total * 60)) you logged").foregroundStyle(.secondary)
                 } else if result.segments == 0 {
                     Text("No recorded activity for this day.").foregroundStyle(.secondary)
                 } else {
@@ -165,29 +167,40 @@ struct TestResultView: View {
                 Spacer()
                 Text("\(result.usage.total.formatted()) tokens").font(.caption).foregroundStyle(.secondary)
             }
-            let wrongAuto = result.posted.filter { $0.matchesActual == false }
-            if !wrongAuto.isEmpty {
-                Text("\(wrongAuto.count) would have been posted to the wrong task (❌ under Auto).")
-                    .font(.callout).foregroundStyle(.orange)
+            Text("Your own timer isn't always right either. Where TimeTracker picked the wrong task, choose the right one under Correct task. It's saved to your rules so it learns.")
+                .font(.caption).foregroundStyle(.secondary)
+            if s.saved > 0 {
+                Text("\(s.saved) correction\(s.saved == 1 ? "" : "s") added to your rules.").font(.caption).foregroundStyle(.green)
             }
             Table(rows) {
                 TableColumn("Time") { r in Text("\(fmtTime(r.row.start))–\(fmtTime(r.row.end))").monospacedDigit() }
                     .width(80)
-                TableColumn("Min") { r in Text("\(Int(r.row.minutes.rounded()))").monospacedDigit() }.width(32)
-                TableColumn("") { r in Text(r.bucket).font(.caption).foregroundStyle(.secondary) }.width(44)
+                TableColumn("Min") { r in Text("\(Int(r.row.minutes.rounded()))").monospacedDigit() }.width(30)
+                TableColumn("") { r in Text(r.bucket).font(.caption).foregroundStyle(.secondary) }.width(30)
                 TableColumn("Suggested") { r in
                     VStack(alignment: .leading) {
                         Text(r.row.taskName.isEmpty ? r.row.kind : r.row.taskName).lineLimit(1)
                         Text(r.row.description).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
+                    .help(r.row.reason)
                 }
-                TableColumn("Sure") { r in Text("\(Int((r.row.confidence * 100).rounded()))%").monospacedDigit() }.width(40)
-                TableColumn("You logged") { r in
+                TableColumn("Sure") { r in Text("\(Int((r.row.confidence * 100).rounded()))%").monospacedDigit() }.width(36)
+                TableColumn("Your timer") { r in
                     if let m = r.row.matchesActual {
-                        Text((m ? "✅ " : "❌ ") + (r.row.actualTaskName ?? "")).lineLimit(1)
+                        Text((m ? "✅ " : "≠ ") + (r.row.actualTaskName ?? "")).lineLimit(1).foregroundStyle(m ? .primary : .secondary)
                     } else {
                         Text("—").foregroundStyle(.secondary)
                     }
+                }
+                TableColumn("Correct task") { r in
+                    TaskPicker(selection: Binding(
+                        get: { s.corrections[r.id] ?? model.catalog?.tasks[r.row.taskID] },
+                        set: { task in
+                            guard let task, task.id != r.row.taskID else { return }
+                            s.corrections[r.id] = task
+                            Rules.addCorrection(r.row, chosen: task)
+                            s.saved += 1
+                        }))
                 }
             }
         }
@@ -199,6 +212,11 @@ struct TestResultView: View {
         (result.posted.map { Row(row: $0, bucket: "Auto") } + result.review.map { Row(row: $0, bucket: "Ask") }
             + result.personal.map { Row(row: $0, bucket: "Skip") }).sorted { $0.row.start < $1.row.start }
     }
+}
+
+final class TestResultLocal: ObservableObject {
+    @Published var corrections: [String: ClickTask] = [:]
+    @Published var saved = 0
 }
 
 // MARK: - Accounts

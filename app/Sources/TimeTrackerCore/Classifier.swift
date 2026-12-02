@@ -55,7 +55,7 @@ public enum Classifier {
     A short look at a project file while messaging about it is managing, not reviewing.
     - Managing: coordinating, not making. Slack, Messages, email, ClickUp task updates, calendars, calls. \
     Goes to Project Management or Client Communication for that project when it's clearly about one \
-    project for a sustained stretch, to meeting tasks for calls, and otherwise to a standing catch-up task.
+    project, to meeting tasks for calls, and otherwise to a standing catch-up task.
     When the evidence doesn't separate these (for example an editing app open with light input), \
     lower your confidence rather than guess.
 
@@ -63,16 +63,19 @@ public enum Classifier {
     Group consecutive segments into blocks of one coherent activity and pick a task for each block.
     - A block is a contiguous run of segments, given as first_segment..last_segment (inclusive). \
     Blocks must not overlap and must be in order. Every segment belongs to exactly one block.
-    - Match how Michael logs time: entries are usually 10 to 60 minutes. Blocks under 5 minutes \
-    should be rare.
-    - A sweep through messages and notifications (switching among Slack, Messages, email and ClickUp, \
-    even touching several projects and briefly opening the files people mention) is ONE block on a \
-    standing catch-up task (Slack Response / Catch Up, ClickUp Response / Catch Up, or Morning Catch Up \
-    early in the day), not a series of per-project entries. Pick the catch-up task for the tool where \
-    most of that time went.
-    - Brief detours (a 1-2 minute Slack check in the middle of an edit) stay inside the surrounding block.
+    - Start a new block when the activity really changes: a different project, or a switch between \
+    doing, reviewing and managing. A clear few-minute stretch on one project (replying to a client \
+    thread, checking a cut) is its own block. Don't merge different activities just to make longer \
+    entries; Michael's own timers are often left running too long, so his past entries are not a guide \
+    to how finely to split.
+    - Brief detours (under about a minute, like a glance at Slack in the middle of an edit) stay \
+    inside the surrounding block.
+    - Messages and notifications that aren't about one identifiable project go to a standing catch-up \
+    task (Slack Response / Catch Up, ClickUp Response / Catch Up, or Morning Catch Up early in the day). \
+    When a stretch of messaging is clearly about one project, it goes to that project's Project \
+    Management or Client Communication task instead.
     - Use specific project tasks when the evidence points at a project (client name, project name, \
-    Frame.io review, a project's ClickUp list, an email thread with that client) for a sustained stretch. \
+    Frame.io review, a project's ClickUp list, an email thread with that client). \
     Many projects have tasks with the same name (e.g. "Edit V1"); choose by the project location, not just the name.
     - Use Michael's standing tasks for general activity: catch-up, internal meetings, automating, admin. \
     Lean on what he has used most for similar activity.
