@@ -27,7 +27,6 @@ cd app && ./build.sh
 
 The `recorder/` and `matcher/` folders below are the earlier command-line version. The app replaces them.
 
-your Macs and posts the time entries for you, so you never have to start or stop a timer.
 
 ## How it works
 
