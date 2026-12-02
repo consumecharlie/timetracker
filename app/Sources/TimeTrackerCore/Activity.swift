@@ -144,7 +144,9 @@ public enum Activity {
     /// Merge every machine's samples into non-overlapping segments of attended time.
     public static func timeline(_ samples: [Sample], _ cfg: AppConfig) -> [Segment] {
         var byMachine: [String: [Sample]] = [:]
-        for s in samples { byMachine[s.machine, default: []].append(s) }
+        // Claude Code prompts are notes about a moment, not a change of what's on screen.
+        for s in samples where s.event != "claude_prompt" { byMachine[s.machine, default: []].append(s) }
+        for k in byMachine.keys { byMachine[k]?.sort { $0.ts < $1.ts } }
 
         var best: [Int: (idle: Double, sample: Sample)] = [:]
         for rows in byMachine.values {
