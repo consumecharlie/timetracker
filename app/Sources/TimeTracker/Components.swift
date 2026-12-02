@@ -147,6 +147,8 @@ struct TaskSearchList: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
+            // Scroll inside the space given; never ask for the height of every task.
+            .frame(minHeight: 120, idealHeight: 280, maxHeight: .infinity)
             .overlay {
                 if results.isEmpty {
                     ContentUnavailableView(model.catalog == nil ? "Tasks haven't loaded" : "No matching tasks",

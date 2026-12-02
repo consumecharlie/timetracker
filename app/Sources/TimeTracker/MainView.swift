@@ -284,12 +284,17 @@ struct ReviewInspector: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 10) {
-                Text(item.description).font(.title3.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-                InspectorRow(label: "Time", value: "\(item.day) · \(timeRange(item.start, item.end)) · \(Int(item.minutes.rounded())) min")
-                InspectorRow(label: "Why TimeTracker suggested this", value: item.reason)
-                InspectorRow(label: "Apps", value: item.apps.joined(separator: ", "))
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(item.description).font(.title3.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                    InspectorRow(label: "Time", value: "\(item.day) · \(timeRange(item.start, item.end)) · \(Int(item.minutes.rounded())) min")
+                    InspectorRow(label: "Why TimeTracker suggested this", value: item.reason)
+                    InspectorRow(label: "Apps", value: item.apps.joined(separator: ", "))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .frame(minHeight: 80, idealHeight: 200, maxHeight: 240)
+            .fixedSize(horizontal: false, vertical: true)
             Divider()
             Text("Log to").font(.caption).foregroundStyle(.secondary)
             if let chosen {
@@ -299,7 +304,6 @@ struct ReviewInspector: View {
                 }
             }
             TaskSearchList(selectedID: chosen?.id) { s.chosen = $0 }
-                .frame(minHeight: 200)
             GlassGroup {
                 HStack {
                     Button("Skip") { model.dismiss(item); done() }
@@ -310,13 +314,14 @@ struct ReviewInspector: View {
                     Button {
                         Task { s.busy = true; await model.accept(item, task: chosen); s.busy = false; done() }
                     } label: { Label("Log Time", systemImage: "checkmark") }
-                    .glassProminentButton()
+                    .brandGlassButton()
                     .keyboardShortcut(.defaultAction)
                     .disabled(chosen == nil || s.busy)
                 }
             }
         }
         .padding()
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 }
 
@@ -437,14 +442,19 @@ struct TestInspector: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 10) {
-                Text(row.description).font(.title3.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-                InspectorRow(label: "Time", value: "\(timeRange(row.start, row.end)) · \(Int(row.minutes.rounded())) min")
-                InspectorRow(label: "Suggested", value: row.taskName.isEmpty ? row.kind : row.taskName + (row.location.isEmpty ? "" : " · " + row.location))
-                InspectorRow(label: "Why", value: row.reason)
-                InspectorRow(label: "Apps", value: row.apps.joined(separator: ", "))
-                InspectorRow(label: "Your timer", value: row.actualTaskName ?? "")
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(row.description).font(.title3.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                    InspectorRow(label: "Time", value: "\(timeRange(row.start, row.end)) · \(Int(row.minutes.rounded())) min")
+                    InspectorRow(label: "Suggested", value: row.taskName.isEmpty ? row.kind : row.taskName + (row.location.isEmpty ? "" : " · " + row.location))
+                    InspectorRow(label: "Why", value: row.reason)
+                    InspectorRow(label: "Apps", value: row.apps.joined(separator: ", "))
+                    InspectorRow(label: "Your timer", value: row.actualTaskName ?? "")
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .frame(minHeight: 80, idealHeight: 240, maxHeight: 280)
+            .fixedSize(horizontal: false, vertical: true)
             Divider()
             HStack {
                 Text("Correct task").font(.caption).foregroundStyle(.secondary)
@@ -458,6 +468,7 @@ struct TestInspector: View {
             }
         }
         .padding()
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 }
 
