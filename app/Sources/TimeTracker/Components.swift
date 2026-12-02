@@ -1,0 +1,178 @@
+import SwiftUI
+import TimeTrackerCore
+
+// MARK: - Liquid Glass, with a material fallback before macOS 26
+
+extension View {
+    /// A glass capsule (badges, status pills).
+    @ViewBuilder func glassCapsule(tint: Color? = nil) -> some View {
+        if #available(macOS 26, *) {
+            self.glassEffect(.regular.tint(tint), in: .capsule)
+        } else {
+            self.background((tint ?? .clear).opacity(0.25), in: Capsule()).background(.thinMaterial, in: Capsule())
+        }
+    }
+
+    /// A glass card (grouped content in the menu bar panel).
+    @ViewBuilder func glassCard(cornerRadius: CGFloat = 14, tint: Color? = nil) -> some View {
+        if #available(macOS 26, *) {
+            self.glassEffect(.regular.tint(tint), in: .rect(cornerRadius: cornerRadius))
+        } else {
+            self.background(.regularMaterial, in: RoundedRectangle(cornerRadius: cornerRadius))
+        }
+    }
+
+    @ViewBuilder func glassButton() -> some View {
+        if #available(macOS 26, *) { self.buttonStyle(.glass) } else { self.buttonStyle(.bordered) }
+    }
+
+    @ViewBuilder func glassProminentButton() -> some View {
+        if #available(macOS 26, *) { self.buttonStyle(.glassProminent) } else { self.buttonStyle(.borderedProminent) }
+    }
+}
+
+/// Groups glass shapes so they blend and morph together on macOS 26+.
+struct GlassGroup<Content: View>: View {
+    var spacing: CGFloat = 8
+    @ViewBuilder var content: Content
+    var body: some View {
+        if #available(macOS 26, *) {
+            GlassEffectContainer(spacing: spacing) { content }
+        } else {
+            content
+        }
+    }
+}
+
+// MARK: - Small pieces
+
+/// "auto" / "you" / "review" style pill.
+struct Pill: View {
+    let text: String
+    var tint: Color? = nil
+    var body: some View {
+        Text(text)
+            .font(.caption2.weight(.semibold))
+            .padding(.horizontal, 7).padding(.vertical, 2)
+            .glassCapsule(tint: tint)
+    }
+}
+
+/// Confidence as a small colored meter.
+struct ConfidenceBadge: View {
+    let value: Double
+    var color: Color { value >= 0.8 ? .green : value >= 0.5 ? .orange : .red }
+    var body: some View {
+        HStack(spacing: 4) {
+            Gauge(value: value) { EmptyView() }
+                .gaugeStyle(.accessoryCircularCapacity)
+                .tint(color)
+                .scaleEffect(0.45)
+                .frame(width: 18, height: 18)
+            Text("\(Int((value * 100).rounded()))%").monospacedDigit().foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// A label/value line in an inspector.
+struct InspectorRow: View {
+    let label: String
+    let value: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label).font(.caption).foregroundStyle(.secondary)
+            Text(value.isEmpty ? "—" : value).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+func timeRange(_ start: Double, _ end: Double) -> String { "\(fmtTime(start))–\(fmtTime(end))" }
+
+// MARK: - Task choosing
+
+/// A searchable list of your ClickUp tasks, used inside inspectors and popovers.
+struct TaskSearchList: View {
+    @EnvironmentObject var model: AppModel
+    @StateObject private var s = TaskSearchLocal()
+    var selectedID: String?
+    var onPick: (ClickTask) -> Void
+
+    var body: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Search tasks, projects, clients", text: $s.query).textFieldStyle(.plain)
+                if !s.query.isEmpty {
+                    Button { s.query = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 10).padding(.vertical, 7)
+            .glassCapsule()
+
+            List(results, id: \.id) { t in
+                Button { onPick(t) } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(t.name).lineLimit(1)
+                            if !t.location.isEmpty {
+                                Text(t.location).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                        }
+                        Spacer()
+                        if t.id == selectedID { Image(systemName: "checkmark").foregroundStyle(.tint) }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .overlay {
+                if results.isEmpty {
+                    ContentUnavailableView(model.catalog == nil ? "Tasks haven't loaded" : "No matching tasks",
+                                           systemImage: "magnifyingglass",
+                                           description: Text(model.catalog == nil ? "Add your ClickUp token in Settings." : "Try fewer words."))
+                }
+            }
+        }
+    }
+
+    var results: [ClickTask] { model.catalog?.search(s.query) ?? [] }
+}
+
+final class TaskSearchLocal: ObservableObject {
+    @Published var query = ""
+}
+
+/// A button showing the chosen task that opens the searchable list in a popover.
+struct TaskPicker: View {
+    @EnvironmentObject var model: AppModel
+    @Binding var selection: ClickTask?
+    @StateObject private var s = TaskPickerLocal()
+
+    var body: some View {
+        Button {
+            s.open = true
+        } label: {
+            HStack(spacing: 4) {
+                Text(selection?.name ?? "Choose a task…").lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down").font(.caption2)
+            }
+        }
+        .glassButton()
+        .popover(isPresented: $s.open, arrowEdge: .bottom) {
+            TaskSearchList(selectedID: selection?.id) { t in
+                selection = t
+                s.open = false
+            }
+            .environmentObject(model)
+            .frame(width: 460, height: 380)
+            .padding(10)
+        }
+    }
+}
+
+final class TaskPickerLocal: ObservableObject {
+    @Published var open = false
+}

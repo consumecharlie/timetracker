@@ -4,9 +4,36 @@ import SwiftUI
 import TimeTrackerCore
 import UserNotifications
 
-/// Everything the menu bar panel and Settings window show, and the actions behind their buttons.
+enum AppSection: String, CaseIterable, Identifiable, Hashable {
+    case today, review, testDay, rules
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .today: return "Today"
+        case .review: return "Review"
+        case .testDay: return "Test a Day"
+        case .rules: return "Rules"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .today: return "clock"
+        case .review: return "checklist"
+        case .testDay: return "checkmark.seal"
+        case .rules: return "text.book.closed"
+        }
+    }
+}
+
+/// Everything the menu bar panel and windows show, and the actions behind their buttons.
 @MainActor
 final class AppModel: ObservableObject {
+    @Published var section: AppSection = .today
+    @Published var testResult: RunResult?
+    @Published var testRunning = false
+    @Published var testError: String?
+    @Published var testDate = Calendar.current.date(byAdding: .day, value: -1, to: Date())!
+    @Published var testModel = "opus"
     @Published var config: AppConfig { didSet { if config != oldValue { ConfigStore.save(config); configChanged(oldValue) } } }
     @Published var now: Sample?
     @Published var todayEntries: [TimeEntry] = []
@@ -26,6 +53,7 @@ final class AppModel: ObservableObject {
 
     init() {
         config = ConfigStore.load()
+        testModel = config.model
         recorder = Recorder(config: { [weak self] in self?.config ?? AppConfig() })
         recorder.onSample = { [weak self] s in
             Task { @MainActor in self?.now = s }
@@ -39,6 +67,26 @@ final class AppModel: ObservableObject {
         }
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { _, _ in }
         Task { await refresh() }
+    }
+
+    // MARK: windows
+
+    /// While the main window is open TimeTracker shows in the Dock and app switcher, like any app;
+    /// when it closes it goes back to living in the menu bar.
+    func mainWindowOpened() {
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func mainWindowClosed() {
+        NSApp.setActivationPolicy(.accessory)
+    }
+
+    func runTest() async {
+        testRunning = true
+        testError = nil
+        do { testResult = try await testDay(testDate, model: testModel) } catch { testError = error.localizedDescription }
+        testRunning = false
     }
 
     // MARK: derived

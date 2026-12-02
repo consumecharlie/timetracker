@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "TimeTracker",
-    platforms: [.macOS(.v13)],
+    platforms: [.macOS(.v14)],
     targets: [
         // Recording, timeline, ClickUp, Claude, matching. No UI.
         .target(name: "TimeTrackerCore", path: "Sources/TimeTrackerCore"),

@@ -17,10 +17,22 @@ struct TimeTrackerApp: App {
         }
         .menuBarExtraStyle(.window)
 
-        Window("TimeTracker Settings", id: "settings") {
+        Window("TimeTracker", id: "main") {
+            MainView().environmentObject(model)
+        }
+        .defaultSize(width: 1180, height: 760)
+        .windowResizability(.contentMinSize)
+        .windowToolbarStyle(.unified)
+        .commands {
+            CommandGroup(after: .newItem) {
+                Button("Sync Now") { Task { await model.runMatcher() } }
+                    .keyboardShortcut("r")
+                    .disabled(!model.config.postsToClickUp || model.running)
+            }
+        }
+
+        Settings {
             SettingsView().environmentObject(model)
         }
-        .defaultSize(width: 1100, height: 780)
-        .windowResizability(.contentMinSize)
     }
 }

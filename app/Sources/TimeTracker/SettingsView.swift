@@ -6,12 +6,11 @@ struct SettingsView: View {
         TabView {
             GeneralTab().tabItem { Label("General", systemImage: "gearshape") }
             MatchingTab().tabItem { Label("Matching", systemImage: "sparkles") }
-            TestDayTab().tabItem { Label("Test a Day", systemImage: "checkmark.seal") }
             AccountsTab().tabItem { Label("Accounts", systemImage: "person.crop.circle") }
             PrivacyTab().tabItem { Label("Privacy", systemImage: "hand.raised") }
-            RulesTab().tabItem { Label("Rules", systemImage: "list.bullet.rectangle") }
         }
-        .frame(minWidth: 760, idealWidth: 1100, minHeight: 560, idealHeight: 780)
+        .frame(width: 620)
+        .frame(minHeight: 460)
     }
 }
 
@@ -114,149 +113,6 @@ struct MatchingTab: View {
         }
         .formStyle(.grouped)
     }
-}
-
-// MARK: - Test a Day
-
-struct TestDayTab: View {
-    @StateObject private var s = TestDayTabLocal()
-    @EnvironmentObject var model: AppModel
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Drafts a whole day without posting anything, and checks each entry against what you logged by hand.")
-                .foregroundStyle(.secondary)
-            HStack {
-                DatePicker("Day", selection: $s.day, in: ...Date(), displayedComponents: .date).fixedSize()
-                Picker("Model", selection: $s.testModel) { ForEach(models, id: \.0) { Text($0.1).tag($0.0) } }.fixedSize()
-                Button(s.running ? "Running…" : "Run test") {
-                    Task {
-                        s.running = true; s.errorText = nil
-                        do { s.result = try await model.testDay(s.day, model: s.testModel) } catch { s.errorText = error.localizedDescription }
-                        s.running = false
-                    }
-                }
-                .disabled(s.running)
-                if s.running { ProgressView().controlSize(.small) }
-            }
-            if let errorText = s.errorText { Text(errorText).foregroundStyle(.red).font(.callout) }
-            if let r = s.result { TestResultView(result: r) }
-            Spacer(minLength: 0)
-        }
-        .padding()
-        .onAppear { s.testModel = model.config.model }
-    }
-}
-
-struct TestResultView: View {
-    @EnvironmentObject var model: AppModel
-    @StateObject private var s = TestResultLocal()
-    let result: RunResult
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 16) {
-                if let acc = result.accuracy, acc.total > 0 {
-                    Text("Agreed with your timer \(Int((acc.agree / acc.total * 100).rounded()))%").font(.title3.weight(.semibold))
-                    Text("of the \(fmtDuration(acc.total * 60)) you logged").foregroundStyle(.secondary)
-                } else if result.segments == 0 {
-                    Text("No recorded activity for this day.").foregroundStyle(.secondary)
-                } else {
-                    Text("Nothing logged by hand that day to compare with.").foregroundStyle(.secondary)
-                }
-                Spacer()
-                Text("\(result.usage.total.formatted()) tokens").font(.caption).foregroundStyle(.secondary)
-            }
-            Text("Your own timer isn't always right either. Where TimeTracker picked the wrong task, choose the right one under Correct task. It's saved to your rules so it learns.")
-                .font(.caption).foregroundStyle(.secondary)
-            if s.saved > 0 {
-                Text("\(s.saved) correction\(s.saved == 1 ? "" : "s") added to your rules.").font(.caption).foregroundStyle(.green)
-            }
-            Table(rows, selection: $s.selected) {
-                TableColumn("Time") { r in Text("\(fmtTime(r.row.start))–\(fmtTime(r.row.end))").monospacedDigit() }
-                    .width(min: 80, ideal: 90)
-                TableColumn("Min") { r in Text("\(Int(r.row.minutes.rounded()))").monospacedDigit() }.width(min: 30, ideal: 34)
-                TableColumn("") { r in Text(r.bucket).font(.caption).foregroundStyle(.secondary) }.width(min: 30, ideal: 34)
-                TableColumn("Suggested") { r in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(r.row.taskName.isEmpty ? r.row.kind : r.row.taskName).lineLimit(1)
-                        Text(r.row.description).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                    }
-                }
-                .width(min: 220, ideal: 360)
-                TableColumn("Sure") { r in Text("\(Int((r.row.confidence * 100).rounded()))%").monospacedDigit() }.width(min: 36, ideal: 40)
-                TableColumn("Your timer") { r in
-                    if let m = r.row.matchesActual {
-                        Text((m ? "✅ " : "≠ ") + (r.row.actualTaskName ?? "")).lineLimit(2).foregroundStyle(m ? .primary : .secondary)
-                    } else {
-                        Text("—").foregroundStyle(.secondary)
-                    }
-                }
-                .width(min: 120, ideal: 200)
-                TableColumn("Correct task") { r in correctionPicker(r.row) }
-                    .width(min: 140, ideal: 220)
-            }
-            .frame(minHeight: 220)
-
-            // Everything about the selected row, in full.
-            if let id = s.selected, let r = rows.first(where: { $0.id == id })?.row {
-                GroupBox {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Text("\(fmtTime(r.start))–\(fmtTime(r.end)) · \(Int(r.minutes.rounded())) min").font(.headline)
-                            Spacer()
-                            Text("\(Int((r.confidence * 100).rounded()))% sure").foregroundStyle(.secondary)
-                        }
-                        detail("Suggested", r.taskName.isEmpty ? r.kind : r.taskName + (r.location.isEmpty ? "" : "  ·  " + r.location))
-                        detail("What", r.description)
-                        detail("Why", r.reason)
-                        detail("Apps", r.apps.joined(separator: ", "))
-                        if let actual = r.actualTaskName, !actual.isEmpty { detail("Your timer", actual) }
-                        HStack {
-                            Text("Correct task").foregroundStyle(.secondary).frame(width: 90, alignment: .leading)
-                            correctionPicker(r)
-                            Spacer()
-                        }
-                    }
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            } else {
-                Text("Select a row to see everything about it.").font(.caption).foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    func detail(_ label: String, _ value: String) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(label).foregroundStyle(.secondary).frame(width: 90, alignment: .leading)
-            Text(value).fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    func correctionPicker(_ row: EntryRow) -> some View {
-        TaskPicker(selection: Binding(
-            get: { s.corrections[row.id] ?? model.catalog?.tasks[row.taskID] },
-            set: { task in
-                guard let task, task.id != row.taskID else { return }
-                s.corrections[row.id] = task
-                Rules.addCorrection(row, chosen: task)
-                s.saved += 1
-            }))
-    }
-
-    struct Row: Identifiable { let row: EntryRow; let bucket: String; var id: String { row.id } }
-
-    var rows: [Row] {
-        (result.posted.map { Row(row: $0, bucket: "Auto") } + result.review.map { Row(row: $0, bucket: "Ask") }
-            + result.personal.map { Row(row: $0, bucket: "Skip") }).sorted { $0.row.start < $1.row.start }
-    }
-}
-
-final class TestResultLocal: ObservableObject {
-    @Published var selected: String? = nil
-    @Published var corrections: [String: ClickTask] = [:]
-    @Published var saved = 0
 }
 
 // MARK: - Accounts
@@ -369,42 +225,6 @@ struct PrivacyTab: View {
     }
 }
 
-// MARK: - Rules
-
-struct RulesTab: View {
-    @StateObject private var s = RulesTabLocal()
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Plain-English rules Claude follows when it picks a task. Your corrections from review are added at the bottom automatically.")
-                .foregroundStyle(.secondary)
-            TextEditor(text: $s.text)
-                .font(.system(.body, design: .monospaced))
-                .onChange(of: s.text) { _ in s.saved = false }
-            HStack {
-                Text(s.saved ? "Saved to iCloud Drive › TimeTracker › rules.md" : "Unsaved changes")
-                    .font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                Button("Revert") { load() }.disabled(s.saved)
-                Button("Save") {
-                    try? FileManager.default.createDirectory(at: Paths.sharedDir, withIntermediateDirectories: true)
-                    try? s.text.write(to: Paths.rulesFile, atomically: true, encoding: .utf8)
-                    s.saved = true
-                }
-                .keyboardShortcut("s")
-                .disabled(s.saved)
-            }
-        }
-        .padding()
-        .onAppear(perform: load)
-    }
-
-    func load() {
-        Rules.ensureExists()
-        s.text = (try? String(contentsOf: Paths.rulesFile, encoding: .utf8)) ?? ""
-        s.saved = true
-    }
-}
 
 /// View-local state (an ObservableObject instead of @State, which needs Xcode's macro plugin).
 final class MatchingTabLocal: ObservableObject {
@@ -412,14 +232,6 @@ final class MatchingTabLocal: ObservableObject {
     @Published var undoResult = ""
 }
 
-/// View-local state (an ObservableObject instead of @State, which needs Xcode's macro plugin).
-final class TestDayTabLocal: ObservableObject {
-    @Published var day = Calendar.current.date(byAdding: .day, value: -1, to: Date())!
-    @Published var testModel = "opus"
-    @Published var result: RunResult? = nil
-    @Published var running = false
-    @Published var errorText: String? = nil
-}
 
 /// View-local state (an ObservableObject instead of @State, which needs Xcode's macro plugin).
 final class AccountsTabLocal: ObservableObject {
@@ -434,8 +246,3 @@ final class PrivacyTabLocal: ObservableObject {
     @Published var newHost = ""
 }
 
-/// View-local state (an ObservableObject instead of @State, which needs Xcode's macro plugin).
-final class RulesTabLocal: ObservableObject {
-    @Published var text = ""
-    @Published var saved = true
-}

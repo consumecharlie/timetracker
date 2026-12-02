@@ -1,243 +1,180 @@
 import SwiftUI
 import TimeTrackerCore
 
-/// What drops down from the menu bar icon.
+/// What drops down from the menu bar icon: today at a glance, anything waiting, and the main controls.
 struct PanelView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 12) {
             header
-            Divider()
+            nowCard
             if let error = model.lastError {
                 Label(error, systemImage: "exclamationmark.triangle.fill")
                     .font(.caption).foregroundStyle(.orange)
-                    .padding(.horizontal, 14).padding(.vertical, 8)
-                Divider()
+                    .lineLimit(3)
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .glassCard(cornerRadius: 12, tint: .orange.opacity(0.15))
             }
-            nowRow
-            Divider()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    if !model.reviewItems.isEmpty { reviewSection; Divider() }
-                    entriesSection
-                }
-            }
-            .frame(maxHeight: 420)
-            Divider()
+            if !model.reviewItems.isEmpty { reviewCard }
+            recentCard
             footer
         }
-        .frame(width: 400)
+        .padding(14)
+        .frame(width: 360)
         .task { await model.refresh() }
     }
 
+    // MARK: header
+
     var header: some View {
-        HStack {
+        HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Today · \(fmtDuration(model.trackedToday)) tracked").font(.headline)
-                Text(statusLine).font(.caption).foregroundStyle(.secondary)
+                Text("Today").font(.subheadline).foregroundStyle(.secondary)
+                Text(fmtDuration(model.trackedToday)).font(.system(size: 30, weight: .semibold, design: .rounded)).monospacedDigit()
             }
             Spacer()
-            if model.running { ProgressView().controlSize(.small) }
+            VStack(alignment: .trailing, spacing: 2) {
+                if model.running {
+                    ProgressView().controlSize(.small)
+                } else if let last = model.lastRun {
+                    Text("Synced \(last.formatted(date: .omitted, time: .shortened))").font(.caption).foregroundStyle(.secondary)
+                    if !model.lastRunSummary.isEmpty { Text(model.lastRunSummary).font(.caption).foregroundStyle(.secondary) }
+                } else if !model.config.postsToClickUp {
+                    Text("Recording only").font(.caption).foregroundStyle(.secondary)
+                }
+            }
         }
-        .padding(14)
     }
 
-    var statusLine: String {
-        if let pause = model.pauseLabel { return pause }
-        if !model.config.postsToClickUp { return "Recording on \(model.config.machineName)" }
-        if let last = model.lastRun { return "Last sync \(last.formatted(date: .omitted, time: .shortened)) · \(model.lastRunSummary)" }
-        return "Syncs every \(model.config.intervalMinutes) min"
-    }
+    // MARK: now
 
-    var nowRow: some View {
-        HStack(spacing: 8) {
-            Image(systemName: model.isPaused ? "pause.fill" : "record.circle")
+    var nowCard: some View {
+        HStack(spacing: 10) {
+            Image(systemName: model.isPaused ? "pause.circle.fill" : "record.circle")
+                .font(.title2)
                 .foregroundStyle(model.isPaused ? Color.secondary : Color.red)
-            if model.isPaused {
-                Text("Not recording").foregroundStyle(.secondary)
-            } else if let s = model.now, !s.app.isEmpty {
-                Text(s.app).fontWeight(.medium)
-                Text(s.title.isEmpty ? Activity.shortURL(s.url) : s.title)
-                    .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-            } else {
-                Text("Waiting for activity…").foregroundStyle(.secondary)
+                .symbolEffect(.pulse, options: .repeating, isActive: !model.isPaused)
+            VStack(alignment: .leading, spacing: 1) {
+                if model.isPaused {
+                    Text(model.pauseLabel ?? "Paused").font(.callout.weight(.medium))
+                    Text("Nothing is being recorded").font(.caption).foregroundStyle(.secondary)
+                } else if let s = model.now, !s.app.isEmpty {
+                    Text(s.app).font(.callout.weight(.medium))
+                    Text(s.title.isEmpty ? Activity.shortURL(s.url) : s.title)
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                } else {
+                    Text("Recording").font(.callout.weight(.medium))
+                    Text("Waiting for activity…").font(.caption).foregroundStyle(.secondary)
+                }
             }
             Spacer(minLength: 0)
-        }
-        .font(.callout)
-        .padding(.horizontal, 14).padding(.vertical, 8)
-    }
-
-    var reviewSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label("\(model.reviewItems.count) need a look", systemImage: "exclamationmark.circle.fill")
-                .font(.subheadline.weight(.semibold)).foregroundStyle(.orange)
-            ForEach(model.reviewItems) { item in ReviewRow(item: item) }
-        }
-        .padding(14)
-    }
-
-    var entriesSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if model.todayEntries.isEmpty {
-                Text(model.hasClickUpToken ? "No time entries yet today." : "Add your ClickUp token in Settings to see today's entries.")
-                    .font(.callout).foregroundStyle(.secondary)
-            }
-            ForEach(model.todayEntries) { e in
-                HStack(spacing: 8) {
-                    Text(fmtTime(e.start)).monospacedDigit().foregroundStyle(.secondary).frame(width: 40, alignment: .trailing)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(e.taskName).lineLimit(1)
-                        if !e.listName.isEmpty { Text(e.listName).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
-                    }
-                    Spacer()
-                    Text(e.running ? "running" : fmtDuration(e.duration)).monospacedDigit()
-                    Text(model.autoEntryIDs.contains(e.id) || e.isAuto ? "auto" : "you")
-                        .font(.caption2).padding(.horizontal, 5).padding(.vertical, 1)
-                        .background(model.autoEntryIDs.contains(e.id) || e.isAuto ? Color.accentColor.opacity(0.2) : Color.secondary.opacity(0.15),
-                                    in: Capsule())
-                }
-                .font(.callout)
-                .contextMenu {
-                    if model.autoEntryIDs.contains(e.id) || e.isAuto {
-                        Button("Delete this entry", role: .destructive) { Task { await model.deleteEntry(e) } }
-                    }
-                }
-            }
-        }
-        .padding(14)
-    }
-
-    var footer: some View {
-        HStack {
             Menu {
                 if model.isPaused {
-                    Button("Resume recording") { model.resume() }
+                    Button("Resume Recording") { model.resume() }
                 } else {
-                    Button("For 30 minutes") { model.pause(minutes: 30) }
-                    Button("For 1 hour") { model.pause(minutes: 60) }
-                    Button("Until tomorrow") { model.pause(minutes: nil) }
+                    Button("Pause for 30 Minutes") { model.pause(minutes: 30) }
+                    Button("Pause for 1 Hour") { model.pause(minutes: 60) }
+                    Button("Pause Until Tomorrow") { model.pause(minutes: nil) }
                 }
             } label: {
-                Text(model.isPaused ? "Resume" : "Pause")
+                Image(systemName: model.isPaused ? "play.fill" : "pause.fill")
             }
-            .menuStyle(.borderlessButton).fixedSize()
-
-            Spacer()
-            if model.config.postsToClickUp {
-                Button("Sync now") { Task { await model.runMatcher() } }.disabled(model.running)
-            }
-            Button {
-                openWindow(id: "settings")
-                NSApp.activate(ignoringOtherApps: true)
-            } label: { Image(systemName: "gearshape") }
-            .help("Settings")
-            Button { NSApp.terminate(nil) } label: { Image(systemName: "power") }
-                .help("Quit TimeTracker")
+            .menuStyle(.button)
+            .menuIndicator(.hidden)
+            .glassButton()
+            .fixedSize()
+            .help(model.isPaused ? "Resume recording" : "Pause recording")
         }
-        .buttonStyle(.borderless)
-        .padding(.horizontal, 14).padding(.vertical, 10)
+        .padding(12)
+        .glassCard()
     }
-}
 
-/// One entry TimeTracker wasn't sure about: accept, pick another task, or dismiss.
-struct ReviewRow: View {
-    @StateObject private var s = ReviewRowLocal()
-    @EnvironmentObject var model: AppModel
-    let item: EntryRow
+    // MARK: review
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text("\(fmtTime(item.start))–\(fmtTime(item.end))").monospacedDigit()
-                Text("\(Int(item.minutes.rounded())) min").foregroundStyle(.secondary)
-                Spacer()
-                Text(item.apps.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-            }
-            .font(.callout)
-            Text(item.description).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-            HStack {
-                TaskPicker(selection: Binding(
-                    get: { s.chosen ?? model.catalog?.tasks[item.taskID] },
-                    set: { s.chosen = $0 }))
-                Spacer()
-                if s.busy {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Button { Task { s.busy = true; await model.accept(item, task: s.chosen); s.busy = false } } label: {
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                    }
-                    .disabled((s.chosen ?? model.catalog?.tasks[item.taskID]) == nil)
-                    .help("Log this time")
-                    Button { model.dismiss(item) } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                    }
-                    .help("Don't log this time")
-                }
-            }
-            .buttonStyle(.borderless)
-        }
-        .padding(8)
-        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
-    }
-}
-
-/// A button showing the chosen task; click to search all your tasks.
-struct TaskPicker: View {
-    @StateObject private var s = TaskPickerLocal()
-    @EnvironmentObject var model: AppModel
-    @Binding var selection: ClickTask?
-
-    var body: some View {
+    var reviewCard: some View {
         Button {
-            s.open = true
+            open(.review)
         } label: {
-            HStack(spacing: 4) {
-                Text(selection.map { $0.name } ?? "Choose a task…").lineLimit(1)
-                Image(systemName: "chevron.down").font(.caption2)
-            }
-            .frame(maxWidth: 220, alignment: .leading)
-        }
-        .popover(isPresented: $s.open, arrowEdge: .bottom) {
-            VStack(spacing: 6) {
-                TextField("Search tasks", text: $s.query).textFieldStyle(.roundedBorder)
-                List(filtered, id: \.id) { t in
-                    Button {
-                        selection = t
-                        s.open = false
-                    } label: {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(t.name)
-                            if !t.location.isEmpty { Text(t.location).font(.caption).foregroundStyle(.secondary) }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-                .frame(width: 440, height: 340)
-                if filtered.isEmpty {
-                    Text(model.catalog == nil ? "Your task list hasn't loaded yet." : "No matching tasks. Try fewer words, or Settings › Accounts › Reload my task list.")
+            HStack(spacing: 10) {
+                Image(systemName: "checklist").font(.title3).foregroundStyle(.orange)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("\(model.reviewItems.count) entr\(model.reviewItems.count == 1 ? "y needs" : "ies need") a look")
+                        .font(.callout.weight(.medium))
+                    Text(fmtDuration(model.reviewItems.reduce(0) { $0 + $1.minutes } * 60) + " waiting to be logged")
                         .font(.caption).foregroundStyle(.secondary)
                 }
+                Spacer()
+                Image(systemName: "chevron.right").foregroundStyle(.tertiary)
             }
-            .padding(8)
+            .padding(12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .glassCard(tint: .orange.opacity(0.12))
+    }
+
+    // MARK: recent entries
+
+    var recentCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if model.todayEntries.isEmpty {
+                Text(model.hasClickUpToken ? "No time logged yet today." : "Connect ClickUp in Settings to see today's entries.")
+                    .font(.callout).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                ForEach(model.todayEntries.prefix(6)) { e in
+                    HStack(spacing: 8) {
+                        Text(fmtTime(e.start)).monospacedDigit().foregroundStyle(.secondary).frame(width: 38, alignment: .trailing)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(e.taskName).lineLimit(1)
+                            if !e.listName.isEmpty { Text(e.listName).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                        }
+                        Spacer(minLength: 4)
+                        Text(e.running ? "Running" : fmtDuration(e.duration)).monospacedDigit().foregroundStyle(.secondary)
+                        if model.autoEntryIDs.contains(e.id) || e.isAuto {
+                            Image(systemName: "sparkles").font(.caption).foregroundStyle(.tint).help("Logged by TimeTracker")
+                        }
+                    }
+                    .font(.callout)
+                }
+                if model.todayEntries.count > 6 {
+                    Button("Show all \(model.todayEntries.count) entries") { open(.today) }
+                        .buttonStyle(.link).font(.caption)
+                }
+            }
+        }
+        .padding(12)
+        .glassCard()
+    }
+
+    // MARK: footer
+
+    var footer: some View {
+        GlassGroup {
+            HStack(spacing: 8) {
+                Button { open(.today) } label: { Label("Open TimeTracker", systemImage: "macwindow") }
+                    .glassProminentButton()
+                Spacer()
+                if model.config.postsToClickUp {
+                    Button { Task { await model.runMatcher() } } label: { Image(systemName: "arrow.triangle.2.circlepath") }
+                        .glassButton().disabled(model.running).help("Sync now")
+                }
+                SettingsLink { Image(systemName: "gearshape") }
+                    .glassButton()
+                    .help("Settings")
+                    .simultaneousGesture(TapGesture().onEnded { NSApp.activate(ignoringOtherApps: true) })
+                Button { NSApp.terminate(nil) } label: { Image(systemName: "power") }
+                    .glassButton().help("Quit TimeTracker")
+            }
         }
     }
 
-    var filtered: [ClickTask] { model.catalog?.search(s.query) ?? [] }
-}
-
-/// View-local state (an ObservableObject instead of @State, which needs Xcode's macro plugin).
-final class ReviewRowLocal: ObservableObject {
-    @Published var chosen: ClickTask? = nil
-    @Published var busy = false
-}
-
-/// View-local state (an ObservableObject instead of @State, which needs Xcode's macro plugin).
-final class TaskPickerLocal: ObservableObject {
-    @Published var open = false
-    @Published var query = ""
+    func open(_ section: AppSection) {
+        model.section = section
+        openWindow(id: "main")
+        NSApp.activate(ignoringOtherApps: true)
+    }
 }
