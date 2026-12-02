@@ -3,6 +3,32 @@
 Automatic ClickUp time tracking for Consume Media. It notices what you're working on across all
 your Macs and posts the time entries for you, so you never have to start or stop a timer.
 
+## The app (`app/`)
+
+TimeTracker is a menu bar app. Install the same app on every Mac.
+
+- **Menu bar panel:** shows today's tracked time and what you're on right now. Entries it wasn't
+  sure about get a ✓ / ✗ and a searchable task picker. Today's entries are labelled *auto* or *you*.
+  Pause for 30 min, 1 hour or until tomorrow, and Sync now.
+- **Settings:**
+  - **General:** this Mac's name, open at login, permissions.
+  - **Matching:** which Mac posts, the Claude model, the confidence slider, how often it runs,
+    what counts as working, and undo for a whole day.
+  - **Test a Day:** drafts any past day with any model and scores it against what you logged by hand.
+  - **Accounts:** ClickUp token and Claude Code.
+  - **Privacy:** apps and sites that are never recorded.
+  - **Rules:** the plain-English rules Claude follows.
+
+Build and install (needs Apple's Command Line Tools, not Xcode):
+
+```bash
+cd app && ./build.sh
+```
+
+The `recorder/` and `matcher/` folders below are the earlier command-line version. The app replaces them.
+
+your Macs and posts the time entries for you, so you never have to start or stop a timer.
+
 ## How it works
 
 ```
