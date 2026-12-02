@@ -306,6 +306,7 @@ def test_classify_request_shape_with_real_sdk(cfg):
         )
         return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=body.encode())
 
+    cfg.backend = "api"
     client = anthropic.Anthropic(api_key="test", http_client=httpx.Client(transport=httpx.MockTransport(handler)))
     blocks, usage = classify_mod.classify(segs(2), TASKS, "- Gmail before 10am is Morning Catch Up", "", cfg, client)
 
@@ -319,3 +320,56 @@ def test_classify_request_shape_with_real_sdk(cfg):
     assert "[0] " in body["messages"][0]["content"]
     assert [(b.task_id, b.confidence) for b in blocks] == [("mc", 0.93)]
     assert usage.cache_write_tokens == 3000 and usage.output_tokens == 250
+
+
+# ------------------------------------------------------------ the Claude Code backend, with a fake `claude`
+
+FAKE_CLAUDE = """#!/usr/bin/env python3
+import json, os, sys
+args = sys.argv[1:]
+record = {"args": args, "stdin": sys.stdin.read(), "cwd": os.getcwd(),
+          "api_key": os.environ.get("ANTHROPIC_API_KEY"),
+          "oauth": os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"),
+          "system": open(args[args.index("--system-prompt-file") + 1]).read()}
+open(os.environ["FAKE_CLAUDE_LOG"], "w").write(json.dumps(record))
+print(json.dumps({"type": "result", "is_error": False, "result": "",
+                  "structured_output": {"blocks": [{"first_segment": 0, "last_segment": 1, "kind": "task",
+                      "task_id": "mc", "confidence": 0.9, "description": "Email", "reason": "Gmail"}]},
+                  "usage": {"input_tokens": 1200, "output_tokens": 300, "cache_read_input_tokens": 50}}))
+"""
+
+
+def test_claude_code_backend_uses_your_plan_not_the_api(cfg, tmp_path, monkeypatch):
+    fake = tmp_path / "claude"
+    fake.write_text(FAKE_CLAUDE)
+    fake.chmod(0o755)
+    log_path = tmp_path / "claude-call.json"
+    monkeypatch.setenv("FAKE_CLAUDE_LOG", str(log_path))
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-should-not-be-passed")
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "oauth-from-keychain")
+    cfg.claude_path = str(fake)
+
+    blocks, usage = classify_mod.classify(segs(2), TASKS, "- my rule", "", cfg)
+    call = json.loads(log_path.read_text())
+
+    assert [(b.task_id, b.confidence) for b in blocks] == [("mc", 0.9)]
+    assert usage.input_tokens == 1200 and classify_mod.cost_usd(usage, cfg.model, cfg.backend) == 0
+    assert call["api_key"] is None, "API key must not reach Claude Code, or it bills the API"
+    assert call["oauth"] == "oauth-from-keychain"
+    a = call["args"]
+    assert a[a.index("--model") + 1] == "opus"
+    assert a[a.index("--tools") + 1] == ""
+    assert json.loads(a[a.index("--json-schema") + 1]) == classify_mod.SCHEMA
+    assert "--strict-mcp-config" in a and "-p" in a
+    assert "Morning Catch Up" in call["system"] and "- my rule" in call["system"]
+    assert "[0] " in call["stdin"]
+    assert Path(call["cwd"]).name.startswith("tt-claude-")
+
+
+def test_claude_code_errors_are_reported(cfg, tmp_path):
+    fake = tmp_path / "claude"
+    fake.write_text("#!/bin/sh\necho '{\"is_error\": true, \"result\": \"Not logged in\"}'\nexit 1\n")
+    fake.chmod(0o755)
+    cfg.claude_path = str(fake)
+    with pytest.raises(RuntimeError, match="Not logged in"):
+        classify_mod.classify(segs(2), TASKS, "", "", cfg)

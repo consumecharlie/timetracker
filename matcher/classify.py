@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
+import subprocess
+import tempfile
 from dataclasses import dataclass
-
-import anthropic
+from pathlib import Path
 
 from activity import Segment, describe as describe_segments
 from catalog import Task, describe as describe_catalog
@@ -91,17 +94,93 @@ class Usage:
 
 
 def classify(segments: list[Segment], tasks: dict[str, Task], rules: str, context: str,
-             cfg: Config, client: anthropic.Anthropic | None = None) -> tuple[list[Block], Usage]:
+             cfg: Config, client=None) -> tuple[list[Block], Usage]:
     if not segments:
         return [], Usage()
-    client = client or anthropic.Anthropic()
-
-    # Stable within a day, so it goes first and is cached between runs.
-    system_text = SYSTEM + "\n# ClickUp tasks\n" + describe_catalog(tasks) + "\n\n# Michael's rules and corrections\n" + (rules.strip() or "(none yet)")
+    # Stable within a day, so it goes first (and is cached between runs on the API backend).
+    system_text = (SYSTEM + "\n# ClickUp tasks\n" + describe_catalog(tasks)
+                   + "\n\n# Michael's rules and corrections\n" + (rules.strip() or "(none yet)"))
     user_text = (
         "# Already logged today\n" + (context or "(nothing yet)") +
         "\n\n# Activity segments\n" + describe_segments(segments)
     )
+    if cfg.backend == "api":
+        raw, usage = _via_api(system_text, user_text, cfg, client)
+    else:
+        raw, usage = _via_claude_code(system_text, user_text, cfg)
+    return validate(raw, segments, tasks), usage
+
+
+# ---------------------------------------------------------------- backend 1: your Claude plan, via Claude Code
+
+COMMON_CLAUDE_PATHS = ["~/.local/bin/claude", "~/.claude/local/claude", "/opt/homebrew/bin/claude",
+                       "/usr/local/bin/claude"]
+
+
+def find_claude(cfg: Config) -> str:
+    candidates = [cfg.claude_path] if cfg.claude_path else []
+    candidates += [shutil.which("claude") or ""] + COMMON_CLAUDE_PATHS
+    for c in candidates:
+        if c and os.access(os.path.expanduser(c), os.X_OK):
+            return os.path.expanduser(c)
+    raise RuntimeError("Claude Code isn't installed on this Mac (no `claude` command found). "
+                       "Install it, or set claude_path in ~/.timetracker/config.json.")
+
+
+def claude_code_env(oauth_token: str | None) -> dict:
+    env = dict(os.environ)
+    # An API key in the environment would win over your Claude login and bill the API instead.
+    env.pop("ANTHROPIC_API_KEY", None)
+    env.pop("ANTHROPIC_AUTH_TOKEN", None)
+    if oauth_token:
+        env["CLAUDE_CODE_OAUTH_TOKEN"] = oauth_token
+    return env
+
+
+def _via_claude_code(system_text: str, user_text: str, cfg: Config) -> tuple[list[dict], Usage]:
+    from config import optional_secret
+
+    with tempfile.TemporaryDirectory(prefix="tt-claude-") as tmp:
+        prompt_file = Path(tmp) / "system.md"
+        prompt_file.write_text(system_text)
+        cmd = [
+            find_claude(cfg), "-p",
+            "Turn the activity segments below into time-entry blocks. Reply only with the structured output.",
+            "--output-format", "json",
+            "--json-schema", json.dumps(SCHEMA),
+            "--system-prompt-file", str(prompt_file),
+            "--model", cfg.claude_code_model,
+            "--tools", "",                 # pure classification: no files, no shell, no web
+            "--strict-mcp-config",         # don't start your MCP servers
+            "--setting-sources", "user",   # ignore project settings from wherever this runs
+            "--max-turns", "5",
+        ]
+        # Runs in an empty folder so no CLAUDE.md or project files are picked up.
+        proc = subprocess.run(cmd, input=user_text, capture_output=True, text=True, cwd=tmp,
+                              env=claude_code_env(optional_secret("timetracker-claude-oauth", "CLAUDE_CODE_OAUTH_TOKEN")),
+                              timeout=900)
+    try:
+        out = json.loads(proc.stdout)
+    except json.JSONDecodeError:
+        raise RuntimeError(f"Claude Code failed (exit {proc.returncode}): {(proc.stderr or proc.stdout)[-1500:]}")
+    if proc.returncode != 0 or out.get("is_error") or not isinstance(out.get("structured_output"), dict):
+        raise RuntimeError(f"Claude Code didn't return entries: {str(out.get('result') or proc.stderr)[-1500:]}")
+    u = out.get("usage") or {}
+    usage = Usage(
+        input_tokens=u.get("input_tokens", 0) or 0,
+        cache_write_tokens=u.get("cache_creation_input_tokens", 0) or 0,
+        cache_read_tokens=u.get("cache_read_input_tokens", 0) or 0,
+        output_tokens=u.get("output_tokens", 0) or 0,
+    )
+    return out["structured_output"]["blocks"], usage
+
+
+# ---------------------------------------------------------------- backend 2: the Claude API (pay per token)
+
+def _via_api(system_text: str, user_text: str, cfg: Config, client=None) -> tuple[list[dict], Usage]:
+    import anthropic
+
+    client = client or anthropic.Anthropic()
     kwargs = dict(
         model=cfg.model,
         max_tokens=32000,
@@ -122,8 +201,6 @@ def classify(segments: list[Segment], tasks: dict[str, Task], rules: str, contex
     if msg.stop_reason == "max_tokens":
         raise RuntimeError("Claude's answer was cut off (max_tokens); try a shorter window.")
     text = next(b.text for b in msg.content if b.type == "text")
-    raw = json.loads(text)["blocks"]
-
     u = msg.usage
     usage = Usage(
         input_tokens=u.input_tokens or 0,
@@ -131,7 +208,7 @@ def classify(segments: list[Segment], tasks: dict[str, Task], rules: str, contex
         cache_read_tokens=getattr(u, "cache_read_input_tokens", 0) or 0,
         output_tokens=u.output_tokens or 0,
     )
-    return validate(raw, segments, tasks), usage
+    return json.loads(text)["blocks"], usage
 
 
 def validate(raw: list[dict], segments: list[Segment], tasks: dict[str, Task]) -> list[Block]:
@@ -165,8 +242,10 @@ def _unclear(first: int, last: int, reason: str) -> Block:
     return Block(first, last, "unclear", "", 0.0, "Unassigned activity", reason)
 
 
-def cost_usd(u: Usage, model: str) -> float:
-    """Rough cost for the usage log. Prices per million tokens (input, output)."""
+def cost_usd(u: Usage, model: str, backend: str = "api") -> float:
+    """Rough API cost for the usage log. Zero on the Claude Code backend: that's covered by your plan."""
+    if backend != "api":
+        return 0.0
     prices = {
         "claude-opus-5-5": (4.0, 20.0), "claude-sonnet-5-5": (2.0, 10.0), "claude-haiku-5-5": (0.10, 0.50),
     }

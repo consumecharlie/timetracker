@@ -17,7 +17,12 @@ class Config:
     # Where the recorders write. Shared across all Macs through iCloud Drive.
     root: str = str(ICLOUD_DIR)
 
-    # Claude
+    # Claude. "claude-code" runs the Claude Code CLI signed in to your Claude account, so it uses
+    # your plan's usage instead of API billing. "api" calls the Claude API with an API key.
+    backend: str = "claude-code"
+    claude_code_model: str = "opus"
+    claude_path: str = ""  # found automatically if empty
+    # API backend only
     model: str = "claude-opus-5-5"
     effort: str = "medium"
     use_fallbacks: bool = True  # server-side refusal fallback (see README)
@@ -76,6 +81,13 @@ def save_config(cfg: Config, path: Path | None = None) -> None:
     path = path or LOCAL_DIR / "config.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({f.name: getattr(cfg, f.name) for f in fields(Config)}, indent=2) + "\n")
+
+
+def optional_secret(name: str, env: str) -> str | None:
+    try:
+        return secret(name, env)
+    except SystemExit:
+        return None
 
 
 def secret(name: str, env: str) -> str:

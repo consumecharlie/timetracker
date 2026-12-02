@@ -25,8 +25,9 @@ your Macs and posts the time entries for you, so you never have to start or stop
      watching a cut in Frame.io or Premiere. AI working in the background doesn't count. If two
      Macs are active at once, the one you touched last wins.
    - skips any time already in ClickUp, so it never double-logs a timer you ran by hand.
-   - sends the new activity, your ClickUp task list and your `rules.md` to Claude. Claude
-     groups it into blocks and picks a task for each.
+   - sends the new activity, your ClickUp task list and your `rules.md` to Claude, by running
+     Claude Code signed in to your Claude account (so it uses your plan, not API billing).
+     Claude groups the activity into blocks and picks a task for each.
    - posts blocks Claude is confident about (≥ 0.8) to ClickUp, tagged `auto`, with a short
      description and the billable flag from your past entries on that task. Everything else
      waits for `tt review`, and a notification tells you when there's something to look at.
@@ -56,7 +57,8 @@ On **the office Mac only** (it should be on during the day):
 ~/timetracker/matcher/install.sh
 ```
 
-It asks for a ClickUp API token and an Anthropic API key and saves both in the macOS Keychain.
+It needs Claude Code installed and signed in on that Mac. It asks for a ClickUp API token and
+a Claude sign-in token for the background job (from `claude setup-token`), and saves both in the macOS Keychain.
 
 ## Trying it before it posts anything
 
@@ -80,22 +82,28 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.consumemedia.timetra
 
 | Command | What it does |
 |---|---|
-| `tt status` | Which Macs are reporting, attended time today, Claude cost today and this week, items waiting for review |
+| `tt status` | Which Macs are reporting, attended time today, Claude usage today and this week, items waiting for review |
 | `tt review` | Go through the entries it wasn't sure about: Enter accepts, a task ID picks another, `s` skips. Corrections are added to `rules.md` so it learns. |
 | `tt undo --date YYYY-MM-DD` | Delete every entry it posted that day (only its own entries) |
 | `tt run --refresh-tasks` | Run now and reload the task list (it reloads once a day on its own) |
 
 Settings live in `~/.timetracker/config.json` (created on first run): confidence threshold, idle
 allowances, apps and sites that should never be sent to Claude (`private_bundles`,
-`private_url_hosts`), and the model.
+`private_url_hosts`), the backend (`claude-code` or `api`) and the model.
 
 ## Cost
 
-Mostly the Claude API: an estimated **$1.50–2.50 per workday (~$35–50/month)** on Claude Opus 5.5.
-`tt status` shows the real figure from the usage log. To spend less, set `"model": "claude-sonnet-5-5"`
-in the config (about half). The task list and rules are cached between runs, which keeps repeat runs cheap.
-Requests use Anthropic's server-side refusal fallback (`use_fallbacks`), so a rare declined request
-is retried on another model instead of failing. Set it to `false` to turn that off.
+By default it runs on your **Claude plan** through Claude Code, so there's no API bill. Each run
+is one short, tool-free request (a few thousand tokens), about 20 runs a workday. That's small next to
+normal Claude Code use, but it does count toward your plan's usage limits. `tt status` shows the tokens used.
+
+To use the Claude API instead (pay per token, roughly $1.50–2.50 per workday on Claude Opus 5.5), set
+`"backend": "api"` in `~/.timetracker/config.json` and save an API key with
+`security add-generic-password -U -a "$USER" -s timetracker-anthropic -w`. In API mode, requests use
+Anthropic's server-side refusal fallback (`use_fallbacks`), so a rare declined request is retried on
+another model instead of failing.
+
+To make runs lighter on your plan, set `"claude_code_model": "sonnet"`.
 
 ## Limits worth knowing
 

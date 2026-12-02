@@ -69,7 +69,9 @@ def clickup_client(cfg: Config) -> ClickUp:
     return cu
 
 
-def anthropic_client():
+def anthropic_client(cfg: Config):
+    if cfg.backend != "api":
+        return None  # Claude Code backend: no API key involved
     import anthropic
     return anthropic.Anthropic(api_key=secret("timetracker-anthropic", "ANTHROPIC_API_KEY"))
 
@@ -180,7 +182,8 @@ def process_day(day: date, cfg: Config, cu: ClickUp, tasks: dict, client, *, dry
     run = {
         "day": day.isoformat(), "at": now, "segments": len(segments), "posted": len(posted),
         "review": len(review), "non_work": len(skipped), "pending_machines": pending,
-        "usage": asdict(usage), "cost_usd": round(cost_usd(usage, cfg.model), 4),
+        "backend": cfg.backend, "usage": asdict(usage),
+        "cost_usd": round(cost_usd(usage, cfg.model, cfg.backend), 4),
     }
 
     if dry_run:
@@ -241,7 +244,9 @@ def write_draft(cfg: Config, day: date, posted, review, skipped, run) -> None:
 
     total = lambda rows: sum(r["minutes"] for r in rows) / 60
     md = (f"# Draft time entries for {day.isoformat()}\n\n"
-          f"Dry run: nothing was posted to ClickUp. Cost of this run: ${run['cost_usd']:.2f}\n\n"
+          f"Dry run: nothing was posted to ClickUp. "
+          + (f"API cost of this run: ${run['cost_usd']:.2f}" if run["backend"] == "api"
+             else f"Ran on your Claude plan ({sum(run['usage'].values()):,} tokens)") + "\n\n"
           f"{accuracy(posted + review)}\n\n"
           f"## Would post automatically ({total(posted):.1f}h)\n\n{table(posted)}\n"
           f"## Would ask you about ({total(review):.1f}h)\n\n{table(review)}\n"
@@ -258,7 +263,7 @@ def write_draft(cfg: Config, day: date, posted, review, skipped, run) -> None:
 def cmd_run(args, cfg: Config) -> None:
     cu = clickup_client(cfg)
     tasks = get_catalog(cu, cfg, refresh=args.refresh_tasks)
-    client = anthropic_client()
+    client = anthropic_client(cfg)
     now = time.time()
     if args.date:
         days = [date.fromisoformat(args.date)]
@@ -363,8 +368,14 @@ def cmd_status(args, cfg: Config) -> None:
         if (LOCAL_DIR / "usage.jsonl").exists() else []
     todays = [r for r in runs if datetime.fromtimestamp(r["at"]).date() == today]
     week = [r for r in runs if time.time() - r["at"] < 7 * 86400]
-    print(f"Claude cost: today ${sum(r['cost_usd'] for r in todays):.2f}, "
-          f"last 7 days ${sum(r['cost_usd'] for r in week):.2f}")
+    def tokens(rows):
+        return sum(sum(r["usage"].values()) for r in rows)
+    if cfg.backend == "api":
+        print(f"Claude API cost: today ${sum(r['cost_usd'] for r in todays):.2f}, "
+              f"last 7 days ${sum(r['cost_usd'] for r in week):.2f}")
+    else:
+        print(f"Claude plan usage: {tokens(todays):,} tokens today, {tokens(week):,} in the last 7 days "
+              f"({len(todays)} runs today)")
     pending_review = (LOCAL_DIR / "review.jsonl")
     n = len(pending_review.read_text().splitlines()) if pending_review.exists() else 0
     print(f"Waiting for review: {n}")

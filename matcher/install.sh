@@ -16,7 +16,7 @@ PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 
 mkdir -p "$LOCAL" "$ROOT" "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
 
-# Python 3.12 + the Anthropic SDK in a private environment, via uv (doesn't touch system Python).
+# Python 3.12 (+ the Anthropic SDK, only used if you switch to the API backend) in a private environment, via uv (doesn't touch system Python).
 if ! command -v uv >/dev/null 2>&1 && [ ! -x "$HOME/.local/bin/uv" ]; then
   echo "Installing uv (Python manager)…"
   curl -LsSf https://astral.sh/uv/install.sh | sh
@@ -36,8 +36,29 @@ ask_secret() {  # service, description, where to get it
 }
 ask_secret timetracker-clickup "ClickUp API token" \
   "Paste your ClickUp personal API token (ClickUp > avatar > Settings > Apps > API Token, starts with pk_):"
-ask_secret timetracker-anthropic "Anthropic API key" \
-  "Paste an Anthropic API key (console.anthropic.com > API Keys):"
+# Claude runs through Claude Code signed in to your Claude account: it uses your plan, not API billing.
+CLAUDE_BIN="$(command -v claude || true)"
+for c in "$HOME/.local/bin/claude" "$HOME/.claude/local/claude" /opt/homebrew/bin/claude /usr/local/bin/claude; do
+  [ -z "$CLAUDE_BIN" ] && [ -x "$c" ] && CLAUDE_BIN="$c"
+done
+if [ -z "$CLAUDE_BIN" ]; then
+  echo "Claude Code isn't installed on this Mac. Install it (https://code.claude.com), sign in, then run this again."
+  exit 1
+fi
+echo "Using Claude Code at $CLAUDE_BIN"
+# The background job can't always reach your normal sign-in, so give it its own long-lived sign-in token.
+if ! security find-generic-password -s timetracker-claude-oauth >/dev/null 2>&1; then
+  echo
+  echo "One-time sign-in for the background job:"
+  echo "  1. In another Terminal window run:  claude setup-token"
+  echo "  2. Approve it in the browser, then copy the token it prints."
+  read -r -p "Save a token now? (No = use your normal Claude Code sign-in) [Y/n] " yn
+  if [[ ! "$yn" =~ ^[Nn]$ ]]; then
+    echo "Paste the token when asked (twice):"
+    security add-generic-password -U -a "$USER" -s timetracker-claude-oauth -w
+    echo "Saved to Keychain."
+  fi
+fi
 
 [ -f "$ROOT/rules.md" ] || cp "$HERE/rules.example.md" "$ROOT/rules.md"
 
