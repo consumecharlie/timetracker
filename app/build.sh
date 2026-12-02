@@ -13,6 +13,12 @@ APP="build/TimeTracker.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/TimeTracker "$APP/Contents/MacOS/TimeTracker"
+# SwiftPM stamps the binary as built with the macOS 14 SDK, which makes macOS draw the old,
+# pre-Liquid Glass look. Record the real SDK so the app gets the current design.
+SDK_VERSION="$(xcrun --show-sdk-version)"
+vtool -set-build-version macos 14.0 "$SDK_VERSION" -replace -output "$APP/Contents/MacOS/TimeTracker.tmp" "$APP/Contents/MacOS/TimeTracker"
+mv "$APP/Contents/MacOS/TimeTracker.tmp" "$APP/Contents/MacOS/TimeTracker"
+chmod +x "$APP/Contents/MacOS/TimeTracker"
 
 # App icon: every size macOS wants, from the 1024px master in Icon/.
 ICONSET="build/AppIcon.iconset"

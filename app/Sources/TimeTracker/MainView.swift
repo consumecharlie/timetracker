@@ -62,8 +62,9 @@ struct SidebarStatus: View {
 struct CommonToolbar: ToolbarContent {
     @EnvironmentObject var model: AppModel
 
+    // Separate items, so each button gets its own glass shape with space between.
     var body: some ToolbarContent {
-        ToolbarItemGroup(placement: .primaryAction) {
+        ToolbarItem(placement: .primaryAction) {
             Menu {
                 if model.isPaused {
                     Button("Resume Recording") { model.resume() }
@@ -76,14 +77,14 @@ struct CommonToolbar: ToolbarContent {
                 Label(model.isPaused ? "Resume" : "Pause", systemImage: model.isPaused ? "play.fill" : "pause.fill")
             }
             .help(model.isPaused ? "Resume recording" : "Pause recording")
-
-            if model.config.postsToClickUp {
-                Button { Task { await model.runMatcher() } } label: {
-                    Label("Sync Now", systemImage: "arrow.triangle.2.circlepath")
-                }
-                .disabled(model.running)
-                .help("Match new activity and post confident entries now")
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Button { Task { await model.runMatcher() } } label: {
+                Label("Sync Now", systemImage: "arrow.triangle.2.circlepath")
             }
+            .disabled(!model.config.postsToClickUp || model.running)
+            .help(model.config.postsToClickUp ? "Match new activity and post confident entries now"
+                                              : "Turn on posting in Settings › Matching to sync")
         }
     }
 }

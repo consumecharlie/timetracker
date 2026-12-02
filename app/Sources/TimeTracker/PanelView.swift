@@ -156,9 +156,9 @@ struct PanelView: View {
         GlassGroup {
             HStack(spacing: 8) {
                 Button { open(.today) } label: {
-                    Label("Open TimeTracker", systemImage: "macwindow").fontWeight(.semibold)
+                    Label("Open TimeTracker", systemImage: "macwindow")
                 }
-                .glassPillButton(tint: .brandGreen)
+                .buttonStyle(BrandPillButtonStyle())
                 Spacer()
                 if model.config.postsToClickUp {
                     Button { Task { await model.runMatcher() } } label: { Image(systemName: "arrow.triangle.2.circlepath") }

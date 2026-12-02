@@ -22,7 +22,6 @@ struct TimeTrackerApp: App {
         }
         .defaultSize(width: 1180, height: 760)
         .windowResizability(.contentMinSize)
-        .windowToolbarStyle(.unified)
         .commands {
             CommandGroup(after: .newItem) {
                 Button("Sync Now") { Task { await model.runMatcher() } }
