@@ -72,6 +72,13 @@ let blocks = Classifier.validate([
 check(blocks.map { "\($0.first)-\($0.last)-\($0.kind)" } == ["0-1-task", "2-2-unclear", "3-4-unclear", "5-5-unclear"],
       "validate fills gaps and rejects unknown tasks")
 
+// App runs: a switch to another app for a while starts a new run; a quick hop doesn't
+let runSegs = Activity.timeline(busy("a", 0, 10, "Premiere", "Edit", bundle: "pp") + busy("a", 10, 10.5, "Slack", "dm", bundle: "sl")
+    + busy("a", 10.5, 20, "Premiere", "Edit", bundle: "pp") + busy("a", 20, 30, "Mail", "Inbox", bundle: "ml"), cfg)
+let runs = Activity.appRuns(runSegs, minSeconds: 120)
+check(runs.count == 2 && runSegs[runs[0].lowerBound].bundle == "pp" && runSegs[runs[1].lowerBound].bundle == "ml",
+      "app runs split at real switches and ignore quick hops (\(runs.count) runs)")
+
 // Task search is forgiving
 let searchCat = Catalog(builtDay: "", tasks: [
     "pp": ClickTask(id: "pp", name: "Pre-Production Review", list: "CallRail NextGen TL", folder: "CallRail"),

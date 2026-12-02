@@ -92,6 +92,18 @@ struct MatchingTab: View {
                     ForEach([15, 30, 60, 120], id: \.self) { Text("\($0) minutes").tag($0) }
                 }
             }
+            Section("Entries") {
+                Picker("Start a new entry", selection: $model.config.splitByApp) {
+                    Text("Whenever I switch apps").tag(true)
+                    Text("When Claude sees the activity change").tag(false)
+                }
+                if model.config.splitByApp {
+                    Stepper("Ignore app switches shorter than \(Int(model.config.appSwitchMinSeconds / 60)) min",
+                            value: $model.config.appSwitchMinSeconds, in: 60...600, step: 60)
+                    Text("Quick looks at another app stay in the entry around them. Back-to-back stretches on the same task are posted as one entry.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
             Section("What counts as working") {
                 Stepper("Stop counting after \(Int(model.config.idleSeconds / 60)) min without keyboard or mouse",
                         value: $model.config.idleSeconds, in: 60...900, step: 60)

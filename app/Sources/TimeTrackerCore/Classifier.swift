@@ -67,6 +67,8 @@ public enum Classifier {
     lower your confidence rather than guess.
 
     # Grouping
+    When the activity comes divided into app runs, the grouping is already decided (one block per run) \
+    and only the task choice is yours; the rest of this section applies when it isn't.
     Group consecutive segments into blocks of one coherent activity and pick a task for each block.
     - A block is a contiguous run of segments, given as first_segment..last_segment (inclusive). \
     Blocks must not overlap and must be in order. Every segment belongs to exactly one block.
@@ -135,15 +137,22 @@ public enum Classifier {
     }
 
     public static func classify(_ segments: [Segment], catalog: Catalog, rules: String, context: String,
-                                cfg: AppConfig, model: String) throws -> ([Block], Usage) {
+                                cfg: AppConfig, model: String, runs: [ClosedRange<Int>]? = nil) throws -> ([Block], Usage) {
         if segments.isEmpty { return ([], Usage()) }
         guard let claude = findClaude(cfg) else {
             throw ClassifierError(message: "Claude Code isn't installed on this Mac. See Settings › Accounts.")
         }
         let systemText = system + "\n# ClickUp tasks\n" + catalog.describe()
             + "\n\n# Michael's rules and corrections\n" + (rules.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "(none yet)" : rules)
-        let userText = "# Already logged today\n" + (context.isEmpty ? "(nothing yet)" : context)
-            + "\n\n# Activity segments\n" + Activity.describe(segments)
+        var userText = "# Already logged today\n" + (context.isEmpty ? "(nothing yet)" : context)
+        if let runs {
+            userText += "\n\n# Activity, divided into app runs\n" + Activity.describe(segments, runs: runs)
+                + "\n\nThe grouping is already decided: each run is one entry. Return exactly one block per run, with "
+                + "first_segment and last_segment equal to that run's first and last segment, in order. Pick the task for "
+                + "each run on its own evidence; neighbouring runs may share a task."
+        } else {
+            userText += "\n\n# Activity segments\n" + Activity.describe(segments)
+        }
 
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("tt-claude-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)

@@ -292,6 +292,48 @@ public enum Activity {
         return "\(level) (\(Int(k.rounded())) keys, \(Int(c.rounded())) clicks, \(Int(sc.rounded())) scrolls /min)"
     }
 
+    /// Stretches of one app: consecutive segments in the same app, with hops shorter than
+    /// `minSeconds` folded into the stretch before them. Returned as index ranges into `segments`.
+    public static func appRuns(_ segments: [Segment], minSeconds: Double, maxGap: Double = 120) -> [ClosedRange<Int>] {
+        guard !segments.isEmpty else { return [] }
+        struct Run { var lo: Int; var hi: Int; var bundle: String; var seconds: Double }
+        var runs: [Run] = []
+        for (i, seg) in segments.enumerated() {
+            let id = seg.bundle.isEmpty ? seg.app : seg.bundle
+            if var last = runs.last, last.bundle == id, seg.start - segments[last.hi].end <= maxGap {
+                last.hi = i; last.seconds += seg.duration
+                runs[runs.count - 1] = last
+            } else {
+                runs.append(Run(lo: i, hi: i, bundle: id, seconds: seg.duration))
+            }
+        }
+        // Fold short hops into the run before them (if it's right there), then rejoin same-app neighbours.
+        var out: [Run] = []
+        for r in runs {
+            if var last = out.last, segments[r.lo].start - segments[last.hi].end <= maxGap,
+               r.seconds < minSeconds || last.bundle == r.bundle {
+                last.hi = r.hi; last.seconds += r.seconds
+                out[out.count - 1] = last
+            } else {
+                out.append(r)
+            }
+        }
+        return out.map { $0.lo...$0.hi }
+    }
+
+    /// The numbered segment list Claude reads, optionally divided into fixed app runs.
+    public static func describe(_ segments: [Segment], runs: [ClosedRange<Int>]) -> String {
+        let lines = describe(segments).components(separatedBy: "\n")
+        var out: [String] = []
+        for (n, r) in runs.enumerated() {
+            let first = segments[r.lowerBound], last = segments[r.upperBound]
+            let apps = Array(Set(segments[r].map { $0.app.isEmpty ? $0.bundle : $0.app })).sorted().joined(separator: ", ")
+            out.append("## Run \(n + 1): \(fmtTime(first.start, seconds: true))–\(fmtTime(last.end, seconds: true)) (\(fmtDuration(last.end - first.start))), \(apps), segments \(r.lowerBound)–\(r.upperBound)")
+            out += r.map { lines[$0] }
+        }
+        return out.joined(separator: "\n")
+    }
+
     /// The numbered segment list Claude reads.
     public static func describe(_ segments: [Segment]) -> String {
         // Activity recorded before input counting existed has none; don't call that "passive".

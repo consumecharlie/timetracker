@@ -44,6 +44,11 @@ public struct AppConfig: Codable, Equatable {
     public var privateHosts: [String] = []
 
     // Entries
+    /// Split entries wherever you switch apps (Claude only picks the task for each stretch).
+    /// Off: Claude groups the activity itself.
+    public var splitByApp: Bool = true
+    /// App stretches shorter than this fold into the surrounding work (a quick look at Slack).
+    public var appSwitchMinSeconds: Double = 120
     public var minEntrySeconds: Double = 60
     public var maxGapInsideEntrySeconds: Double = 300
     public var settleMinutes: Double = 10
@@ -86,6 +91,8 @@ public struct AppConfig: Codable, Equatable {
         claudeCodePromptText = get(.claudeCodePromptText, claudeCodePromptText)
         privateBundles = get(.privateBundles, privateBundles)
         privateHosts = get(.privateHosts, privateHosts)
+        splitByApp = get(.splitByApp, splitByApp)
+        appSwitchMinSeconds = get(.appSwitchMinSeconds, appSwitchMinSeconds)
         minEntrySeconds = get(.minEntrySeconds, minEntrySeconds)
         maxGapInsideEntrySeconds = get(.maxGapInsideEntrySeconds, maxGapInsideEntrySeconds)
         settleMinutes = get(.settleMinutes, settleMinutes)

@@ -284,17 +284,13 @@ struct ReviewInspector: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(item.description).font(.title3.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-                    InspectorRow(label: "Time", value: "\(item.day) · \(timeRange(item.start, item.end)) · \(Int(item.minutes.rounded())) min")
-                    InspectorRow(label: "Why TimeTracker suggested this", value: item.reason)
-                    InspectorRow(label: "Apps", value: item.apps.joined(separator: ", "))
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 10) {
+                Text(item.description).font(.title3.weight(.semibold)).lineLimit(3)
+                InspectorRow(label: "Time", value: "\(item.day) · \(timeRange(item.start, item.end)) · \(Int(item.minutes.rounded())) min")
+                InspectorRow(label: "Why TimeTracker suggested this", value: item.reason)
+                InspectorRow(label: "Apps", value: item.apps.joined(separator: ", "))
             }
-            .frame(minHeight: 80, idealHeight: 200, maxHeight: 240)
-            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
             Divider()
             Text("Log to").font(.caption).foregroundStyle(.secondary)
             if let chosen {
@@ -442,19 +438,15 @@ struct TestInspector: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(row.description).font(.title3.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-                    InspectorRow(label: "Time", value: "\(timeRange(row.start, row.end)) · \(Int(row.minutes.rounded())) min")
-                    InspectorRow(label: "Suggested", value: row.taskName.isEmpty ? row.kind : row.taskName + (row.location.isEmpty ? "" : " · " + row.location))
-                    InspectorRow(label: "Why", value: row.reason)
-                    InspectorRow(label: "Apps", value: row.apps.joined(separator: ", "))
-                    InspectorRow(label: "Your timer", value: row.actualTaskName ?? "")
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 10) {
+                Text(row.description).font(.title3.weight(.semibold)).lineLimit(3)
+                InspectorRow(label: "Time", value: "\(timeRange(row.start, row.end)) · \(Int(row.minutes.rounded())) min")
+                InspectorRow(label: "Suggested", value: row.taskName.isEmpty ? row.kind : row.taskName + (row.location.isEmpty ? "" : " · " + row.location))
+                InspectorRow(label: "Why", value: row.reason)
+                InspectorRow(label: "Apps", value: row.apps.joined(separator: ", "))
+                InspectorRow(label: "Your timer", value: row.actualTaskName ?? "")
             }
-            .frame(minHeight: 80, idealHeight: 240, maxHeight: 280)
-            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
             Divider()
             HStack {
                 Text("Correct task").font(.caption).foregroundStyle(.secondary)

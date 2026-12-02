@@ -86,10 +86,12 @@ public enum Matcher {
         let context = dryRun ? "" : existing.sorted { $0.start < $1.start }.suffix(15).map {
             "- \(fmtTime($0.start))–\(fmtTime($0.end)) \($0.taskName)" + ($0.listName.isEmpty ? "" : " [\($0.listName)]")
         }.joined(separator: "\n")
+        let runs = cfg.splitByApp ? Activity.appRuns(segments, minSeconds: cfg.appSwitchMinSeconds) : nil
         let classifyFn: ClassifyFn = classify ?? { segs, cat, rules, ctx in
-            try Classifier.classify(segs, catalog: cat, rules: rules, context: ctx, cfg: cfg, model: model)
+            try Classifier.classify(segs, catalog: cat, rules: rules, context: ctx, cfg: cfg, model: model, runs: runs)
         }
-        let (blocks, usage) = try classifyFn(segments, catalog, rules, context)
+        var (blocks, usage) = try classifyFn(segments, catalog, rules, context)
+        if let runs { blocks = Self.blocksForRuns(runs, blocks, segments, cfg) }
         result.usage = usage
 
         var pieces = split(blocks, segments, cfg)
@@ -139,6 +141,41 @@ public enum Matcher {
             UsageLog.append(result, at: now)
         }
         return result
+    }
+
+    /// One block per app run, taking the task Claude gave most of that run's time; then neighbouring
+    /// runs with the same task become one entry.
+    static func blocksForRuns(_ runs: [ClosedRange<Int>], _ blocks: [Block], _ segments: [Segment], _ cfg: AppConfig) -> [Block] {
+        var perRun: [Block] = []
+        for r in runs {
+            var best: Block? = nil, bestTime = -1.0
+            for b in blocks {
+                let lo = max(b.first, r.lowerBound), hi = min(b.last, r.upperBound)
+                guard lo <= hi else { continue }
+                let t = segments[lo...hi].reduce(0) { $0 + $1.duration }
+                if t > bestTime { best = b; bestTime = t }
+            }
+            var b = best ?? Block(first: 0, last: 0, kind: "unclear", taskID: "", confidence: 0,
+                                  description: "Unassigned activity", reason: "Not assigned by the model")
+            b.first = r.lowerBound
+            b.last = r.upperBound
+            perRun.append(b)
+        }
+        var merged: [Block] = []
+        for b in perRun {
+            if var last = merged.last, last.kind == b.kind, last.taskID == b.taskID,
+               segments[b.first].start - segments[last.last].end <= cfg.maxGapInsideEntrySeconds {
+                last.last = b.last
+                last.confidence = min(last.confidence, b.confidence)
+                if !b.description.isEmpty && !last.description.contains(b.description) && last.description.count < 80 {
+                    last.description += "; " + b.description
+                }
+                merged[merged.count - 1] = last
+            } else {
+                merged.append(b)
+            }
+        }
+        return merged
     }
 
     struct Piece { var block: Block; var start: Double; var end: Double }
