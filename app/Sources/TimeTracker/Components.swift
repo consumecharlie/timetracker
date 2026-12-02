@@ -1,6 +1,11 @@
 import SwiftUI
 import TimeTrackerCore
 
+extension Color {
+    /// Consume Media's primary green, from the app icon.
+    static let brandGreen = Color(red: 0x6A / 255, green: 0xC3 / 255, blue: 0x87 / 255)
+}
+
 // MARK: - Liquid Glass, with a material fallback before macOS 26
 
 extension View {
@@ -24,6 +29,15 @@ extension View {
 
     @ViewBuilder func glassButton() -> some View {
         if #available(macOS 26, *) { self.buttonStyle(.glass) } else { self.buttonStyle(.bordered) }
+    }
+
+    /// A pill-shaped, tinted Liquid Glass button (the panel's main action).
+    @ViewBuilder func glassPillButton(tint: Color) -> some View {
+        if #available(macOS 26, *) {
+            self.buttonStyle(.glassProminent).buttonBorderShape(.capsule).tint(tint).controlSize(.large)
+        } else {
+            self.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).tint(tint).controlSize(.large)
+        }
     }
 
     @ViewBuilder func glassProminentButton() -> some View {
