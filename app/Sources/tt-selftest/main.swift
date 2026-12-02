@@ -38,6 +38,16 @@ check(two.filter { $0.machine == "laptop" }.reduce(0) { $0 + $1.duration } >= 9.
 let flick = Activity.timeline(busy("a", 0, 5, "Premiere", "Edit") + busy("a", 5, 5.1, "Slack", "dm") + busy("a", 5.1, 10, "Premiere", "Edit"), cfg)
 check(flick.count == 1, "flickers fold into one segment")
 
+// Input counts land on the right stretch and set its level
+var typed = busy("a", 0, 5, "Premiere", "Edit")
+for i in typed.indices where i % 6 == 5 { typed[i].keys = 30; typed[i].clicks = 6 }  // ~60 keys, 12 clicks a minute
+let watched = idleAfter("a", 5, 10, "Frame.io", bundle: "frame")
+let roles = Activity.timeline(typed + watched, cfg)
+check(roles.count == 2 && Activity.inputLevel(roles[0]).hasPrefix("heavy") && Activity.inputLevel(roles[1]).hasPrefix("passive"),
+      "input level separates hands-on work from watching")
+check(!Activity.describe(Activity.timeline(busy("a", 0, 5, "Mail", "Inbox"), cfg)).contains("input="),
+      "no input level shown for activity recorded without counts")
+
 // Subtract existing entries
 let sub = Activity.subtract([Segment(start: 0, end: 600, machine: "m", app: "a", bundle: "b", title: "t", url: "")], [(100, 200), (500, 700)])
 check(sub.map { [$0.start, $0.end] } == [[0, 100], [200, 500]], "subtract removes covered time")

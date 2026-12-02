@@ -21,6 +21,7 @@ public final class Recorder {
     var lastBucket = -1
     var lastWrite = Date.distantPast
     var wasPaused = false
+    var lastCounts: (keys: UInt32, clicks: UInt32, scrolls: UInt32)?
     var observers: [NSObjectProtocol] = []
 
     public init(config: @escaping () -> AppConfig) {
@@ -92,6 +93,13 @@ public final class Recorder {
         return error == nil ? (result.stringValue ?? "") : ""
     }
 
+    /// How many keys, clicks and scrolls happened since the previous written line.
+    /// Counts only: which keys were pressed is never seen or stored.
+    static func inputCounters() -> (keys: UInt32, clicks: UInt32, scrolls: UInt32) {
+        func c(_ t: CGEventType) -> UInt32 { CGEventSource.counterForEventType(.combinedSessionState, eventType: t) }
+        return (c(.keyDown), c(.leftMouseDown) &+ c(.rightMouseDown), c(.scrollWheel))
+    }
+
     public func currentSample() -> Sample {
         let cfg = config()
         let idle = Self.idleSeconds()
@@ -130,9 +138,14 @@ public final class Recorder {
         let key = [s.app, s.bundle, s.title, s.url, String(s.locked)].joined(separator: "\u{1f}")
         let now = Date()
         if key != lastKey || bucket != lastBucket || now.timeIntervalSince(lastWrite) >= Self.heartbeat {
+            let counts = Self.inputCounters()
+            let prev = lastCounts ?? counts
+            lastCounts = counts
             append([
                 "ts": s.ts, "app": s.app, "bundle": s.bundle, "title": s.title, "url": s.url,
                 "idle": s.idle, "locked": s.locked,
+                "keys": Int(counts.keys &- prev.keys), "clicks": Int(counts.clicks &- prev.clicks),
+                "scrolls": Int(counts.scrolls &- prev.scrolls),
             ], at: now)
             lastKey = key
             lastBucket = bucket

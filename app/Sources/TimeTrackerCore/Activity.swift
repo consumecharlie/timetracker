@@ -11,11 +11,17 @@ public struct Sample {
     public var idle: Double = 0
     public var locked = false
     public var event = "sample"
+    /// Input since the previous line on this Mac (counts only). Applies to the stretch ending at `ts`.
+    public var keys = 0
+    public var clicks = 0
+    public var scrolls = 0
 
     public init(ts: Double, machine: String, app: String = "", bundle: String = "", title: String = "",
-                url: String = "", idle: Double = 0, locked: Bool = false, event: String = "sample") {
+                url: String = "", idle: Double = 0, locked: Bool = false, event: String = "sample",
+                keys: Int = 0, clicks: Int = 0, scrolls: Int = 0) {
         self.ts = ts; self.machine = machine; self.app = app; self.bundle = bundle; self.title = title
         self.url = url; self.idle = idle; self.locked = locked; self.event = event
+        self.keys = keys; self.clicks = clicks; self.scrolls = scrolls
     }
 }
 
@@ -28,6 +34,9 @@ public struct Segment: Equatable {
     public var bundle: String
     public var title: String
     public var url: String
+    public var keys = 0
+    public var clicks = 0
+    public var scrolls = 0
 
     public var duration: Double { end - start }
     var key: [String] { [machine, bundle, title, url] }
@@ -37,10 +46,15 @@ public struct Segment: Equatable {
         self.title = title; self.url = url
     }
 
+    /// A piece of this segment; input counts are shared out by time.
     func with(start: Double, end: Double) -> Segment {
         var s = self
+        let share = duration > 0 ? (end - start) / duration : 1
         s.start = start
         s.end = end
+        s.keys = Int((Double(keys) * share).rounded())
+        s.clicks = Int((Double(clicks) * share).rounded())
+        s.scrolls = Int((Double(scrolls) * share).rounded())
         return s
     }
 }
@@ -86,7 +100,9 @@ public enum Activity {
                     app: d["app"] as? String ?? "", bundle: d["bundle"] as? String ?? "",
                     title: d["title"] as? String ?? "", url: d["url"] as? String ?? "",
                     idle: (d["idle"] as? NSNumber)?.doubleValue ?? 0, locked: d["locked"] as? Bool ?? false,
-                    event: d["event"] as? String ?? "sample"))
+                    event: d["event"] as? String ?? "sample",
+                    keys: (d["keys"] as? NSNumber)?.intValue ?? 0, clicks: (d["clicks"] as? NSNumber)?.intValue ?? 0,
+                    scrolls: (d["scrolls"] as? NSNumber)?.intValue ?? 0))
             }
         }
         samples.sort { ($0.machine, $0.ts) < ($1.machine, $1.ts) }
@@ -148,7 +164,24 @@ public enum Activity {
             }
             prevK = k
         }
+        attributeInput(&segments, byMachine)
         return foldFlickers(segments)
+    }
+
+    /// A line's counts cover the time since the previous line on that Mac, so they belong to
+    /// whatever segment that Mac was showing just before the line was written.
+    static func attributeInput(_ segments: inout [Segment], _ byMachine: [String: [Sample]]) {
+        guard !segments.isEmpty else { return }
+        for rows in byMachine.values {
+            for s in rows where s.keys + s.clicks + s.scrolls > 0 {
+                let t = s.ts - 1
+                if let i = segments.firstIndex(where: { $0.machine == s.machine && $0.start <= t && t < $0.end + slot }) {
+                    segments[i].keys += s.keys
+                    segments[i].clicks += s.clicks
+                    segments[i].scrolls += s.scrolls
+                }
+            }
+        }
     }
 
     /// Fold sub-minSegment blips (an alt-tab through an app) into the segment before them.
@@ -158,6 +191,9 @@ public enum Activity {
             if let last = out.last, abs(last.end - seg.start) < 0.001,
                seg.duration < minSegment || last.key == seg.key {
                 out[out.count - 1].end = seg.end
+                out[out.count - 1].keys += seg.keys
+                out[out.count - 1].clicks += seg.clicks
+                out[out.count - 1].scrolls += seg.scrolls
                 continue
             }
             out.append(seg)
@@ -214,14 +250,29 @@ public enum Activity {
         return out
     }
 
+    /// How hands-on a stretch was, from key/click/scroll counts per minute.
+    public static func inputLevel(_ seg: Segment) -> String {
+        let minutes = max(seg.duration / 60, 0.25)
+        let k = Double(seg.keys) / minutes, c = Double(seg.clicks) / minutes, sc = Double(seg.scrolls) / minutes
+        let level: String
+        if k + c < 2 && sc < 5 { level = "passive" }          // watching, listening, reading without scrolling
+        else if k >= 40 || c >= 15 { level = "heavy" }        // typing or hands-on editing
+        else if k >= 10 || c >= 5 { level = "moderate" }
+        else { level = "light" }                              // reading, scrolling, a few clicks
+        return "\(level) (\(Int(k.rounded())) keys, \(Int(c.rounded())) clicks, \(Int(sc.rounded())) scrolls /min)"
+    }
+
     /// The numbered segment list Claude reads.
     public static func describe(_ segments: [Segment]) -> String {
-        segments.enumerated().map { i, seg in
+        // Activity recorded before input counting existed has none; don't call that "passive".
+        let hasInput = segments.contains { $0.keys + $0.clicks + $0.scrolls > 0 }
+        return segments.enumerated().map { i, seg in
             var parts = ["[\(i)] \(fmtTime(seg.start, seconds: true))–\(fmtTime(seg.end, seconds: true)) (\(fmtDuration(seg.duration)))",
                          seg.app.isEmpty ? seg.bundle : seg.app, "machine=\(seg.machine)"]
             let title = String(seg.title.replacingOccurrences(of: "\n", with: " ").prefix(160))
             if !title.isEmpty { parts.append("title=\"\(title)\"") }
             if !seg.url.isEmpty { parts.append("url=\(shortURL(seg.url))") }
+            if hasInput { parts.append("input=\(inputLevel(seg))") }
             return parts.joined(separator: " | ")
         }.joined(separator: "\n")
     }

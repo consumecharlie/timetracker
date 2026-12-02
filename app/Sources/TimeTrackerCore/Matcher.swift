@@ -82,7 +82,8 @@ public enum Matcher {
         if segments.isEmpty { return result }
 
         let rules = (try? String(contentsOf: Paths.rulesFile, encoding: .utf8)) ?? ""
-        let context = existing.sorted { $0.start < $1.start }.suffix(15).map {
+        // In a test, your own entries are the answers being scored against, so Claude doesn't see them.
+        let context = dryRun ? "" : existing.sorted { $0.start < $1.start }.suffix(15).map {
             "- \(fmtTime($0.start))–\(fmtTime($0.end)) \($0.taskName)" + ($0.listName.isEmpty ? "" : " [\($0.listName)]")
         }.joined(separator: "\n")
         let classifyFn: ClassifyFn = classify ?? { segs, cat, rules, ctx in

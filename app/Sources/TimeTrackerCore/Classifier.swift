@@ -39,24 +39,52 @@ public enum Classifier {
     - Michael's own rules and past corrections. Follow them over your own judgment.
     - Entries already logged today, for context.
 
+    Each segment also has an input level (keys, clicks and scrolls per minute; counts only). \
+    Use it to tell what Michael was doing in an app, not just which app.
+
+    # Doing, reviewing or managing
+    Most projects have separate tasks for making something, reviewing it and running the project. \
+    Decide which of the three the activity was before you pick a task.
+    - Doing: Michael is making the deliverable himself. Sustained hands-on work in a creative tool \
+    (Premiere, After Effects, Descript, Figma, Photoshop, DaVinci, a script doc) with moderate or heavy \
+    input for several minutes. Goes to the production task for that stage: Edit V1, Post-Production \
+    Revisions Round 1/2, Color Correction & Grading, Out of Scope Revisions, etc.
+    - Reviewing: Michael is watching or reading someone else's work to give feedback. Passive or light \
+    input while a cut plays or a design/storyboard is open, Frame.io review pages, leaving comments. \
+    Goes to review tasks: Design Review, Post-Production Review, Gen AI Review, Pre-Production Review. \
+    A short look at a project file while messaging about it is managing, not reviewing.
+    - Managing: coordinating, not making. Slack, Messages, email, ClickUp task updates, calendars, calls. \
+    Goes to Project Management or Client Communication for that project when it's clearly about one \
+    project for a sustained stretch, to meeting tasks for calls, and otherwise to a standing catch-up task.
+    When the evidence doesn't separate these (for example an editing app open with light input), \
+    lower your confidence rather than guess.
+
+    # Grouping
     Group consecutive segments into blocks of one coherent activity and pick a task for each block.
     - A block is a contiguous run of segments, given as first_segment..last_segment (inclusive). \
     Blocks must not overlap and must be in order. Every segment belongs to exactly one block.
-    - Prefer fewer, longer blocks. Brief detours (a 1-2 minute Slack check in the middle of an edit) \
-    stay inside the surrounding block unless they are clearly separate work worth their own entry. \
-    A block shorter than about 3 minutes should be rare.
+    - Match how Michael logs time: entries are usually 10 to 60 minutes. Blocks under 5 minutes \
+    should be rare.
+    - A sweep through messages and notifications (switching among Slack, Messages, email and ClickUp, \
+    even touching several projects and briefly opening the files people mention) is ONE block on a \
+    standing catch-up task (Slack Response / Catch Up, ClickUp Response / Catch Up, or Morning Catch Up \
+    early in the day), not a series of per-project entries. Pick the catch-up task for the tool where \
+    most of that time went.
+    - Brief detours (a 1-2 minute Slack check in the middle of an edit) stay inside the surrounding block.
     - Use specific project tasks when the evidence points at a project (client name, project name, \
-    Frame.io review, a project's ClickUp list, an email thread with that client). Many projects have \
-    tasks with the same name (e.g. "Edit V1"); choose by the project location, not just the name.
-    - Use Michael's standing tasks for general activity: inbox and Slack triage, ClickUp catch-up, \
-    internal meetings, automating, admin. Lean on what he has used most for similar activity.
+    Frame.io review, a project's ClickUp list, an email thread with that client) for a sustained stretch. \
+    Many projects have tasks with the same name (e.g. "Edit V1"); choose by the project location, not just the name.
+    - Use Michael's standing tasks for general activity: catch-up, internal meetings, automating, admin. \
+    Lean on what he has used most for similar activity.
+
+    # Output
     - kind = "non_work" for clearly personal activity (shopping, personal social media, news). \
     kind = "unclear" when you can't tell what it was for. Otherwise kind = "task" with a task_id \
     copied exactly from the list.
     - confidence (0 to 1) is how likely Michael would agree with the task you picked. Be calibrated: \
     0.9+ only when the log names the project or the activity unmistakably matches a standing task.
-    - description: under 12 words, what he was doing, e.g. "Replied to client email about revisions".
-    - reason: one short sentence on the evidence.
+    - description: under 12 words, what he was doing, e.g. "Reviewed Goldie V1 cut in Frame.io".
+    - reason: one short sentence on the evidence, naming whether it was doing, reviewing or managing.
     """
 
     public static let schema: [String: Any] = [
