@@ -150,10 +150,15 @@ struct TaskSearchList: View {
             // Scroll inside the space given; never ask for the height of every task.
             .frame(minHeight: 120, idealHeight: 280, maxHeight: .infinity)
             .overlay {
-                if results.isEmpty {
-                    ContentUnavailableView(model.catalog == nil ? "Tasks haven't loaded" : "No matching tasks",
-                                           systemImage: "magnifyingglass",
-                                           description: Text(model.catalog == nil ? "Add your ClickUp token in Settings." : "Try fewer words."))
+                if model.catalog == nil && model.catalogLoading {
+                    ProgressView("Loading your tasks…")
+                } else if model.catalog == nil {
+                    ContentUnavailableView("No task list yet", systemImage: "list.bullet",
+                                           description: Text(model.hasClickUpToken ? "Use Settings › Accounts › Reload my task list."
+                                                             : "Add your ClickUp token in Settings › Accounts."))
+                } else if results.isEmpty {
+                    ContentUnavailableView("No matching tasks", systemImage: "magnifyingglass",
+                                           description: Text("Try fewer words."))
                 }
             }
         }

@@ -59,6 +59,7 @@ final class AppModel: ObservableObject {
     @Published var running = false
     @Published var hasAccessibility = Recorder.hasAccessibility
     @Published var clickUpUser: String?
+    @Published var catalogLoading = false
 
     private var recorder: Recorder!
     private var matchTimer: Timer?
@@ -182,19 +183,23 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Shows the saved task list straight away, and refreshes it from ClickUp in the background when
+    /// it's more than a few hours old (or when asked).
     func loadCatalog(_ cu: ClickUp? = nil, force: Bool = false) async {
-        if !force, let cached = Files.readJSON(Catalog.self, from: Paths.catalogFile), !cached.isStale {
-            catalog = cached
-            return
+        if let cached = Files.readJSON(Catalog.self, from: Paths.catalogFile) {
+            if catalog == nil { catalog = cached }
+            if !force && !cached.isStale { return }
         }
-        guard let cu = cu ?? clickUp() else { return }
+        guard !catalogLoading, let cu = cu ?? clickUp() else { return }
+        catalogLoading = true
+        defer { catalogLoading = false }
         do {
             let built = try await Catalog.build(cu, lookbackDays: config.catalogLookbackDays,
                                                 defaultBillable: config.defaultBillable)
             try? Files.writeJSON(built, to: Paths.catalogFile)
             catalog = built
         } catch {
-            lastError = "Couldn't load your ClickUp tasks: \(error.localizedDescription)"
+            lastError = "Couldn't refresh your ClickUp tasks: \(error.localizedDescription)"
         }
     }
 
