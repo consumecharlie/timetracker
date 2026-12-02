@@ -74,9 +74,9 @@ check(blocks.map { "\($0.first)-\($0.last)-\($0.kind)" } == ["0-1-task", "2-2-un
 
 // Task search is forgiving
 let searchCat = Catalog(builtDay: "", tasks: [
-    "pp": ClickTask(id: "pp", name: "Pre-Production Review", folder: "CallRail", list: "CallRail NextGen TL"),
-    "ed": ClickTask(id: "ed", name: "Edits V1", folder: "CallRail", list: "CallRail NextGen TL", seconds: 900),
-    "x": ClickTask(id: "x", name: "Pre-Production Review", folder: "Goldie", list: "Goldie Spot"),
+    "pp": ClickTask(id: "pp", name: "Pre-Production Review", list: "CallRail NextGen TL", folder: "CallRail"),
+    "ed": ClickTask(id: "ed", name: "Edits V1", list: "CallRail NextGen TL", folder: "CallRail", seconds: 900),
+    "x": ClickTask(id: "x", name: "Pre-Production Review", list: "Goldie Spot", folder: "Goldie"),
 ])
 check(searchCat.search("pre-production review callrail ngtl").first?.id == "pp", "search finds tasks by abbreviation and hyphenated words")
 check(searchCat.search("preproduction ngtl").first?.id == "pp", "search ignores hyphens")
