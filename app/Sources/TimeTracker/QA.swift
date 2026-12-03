@@ -48,6 +48,31 @@ enum QA {
             let title = window.title.isEmpty ? "window\(i)" : window.title.replacingOccurrences(of: " ", with: "_")
             try? rep.representation(using: .png, properties: [:])?
                 .write(to: dir.appendingPathComponent("\(name)-\(title).png"))
+
+            // Second capture straight from the window's layers: picks up layer-drawn content
+            // (inspector, lists) that the view-drawing capture above can leave blank.
+            if let layer = view.layer {
+                let scale = window.backingScaleFactor
+                let size = view.bounds.size
+                if let ctx = CGContext(data: nil, width: Int(size.width * scale), height: Int(size.height * scale),
+                                       bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
+                    ctx.scaleBy(x: scale, y: scale)
+                    if !view.isFlipped {
+                        // CALayer renders in its own coordinate space; flip to match the window.
+                        ctx.translateBy(x: 0, y: size.height)
+                        ctx.scaleBy(x: 1, y: -1)
+                    }
+                    NSColor.windowBackgroundColor.setFill()
+                    ctx.setFillColor(NSColor.windowBackgroundColor.cgColor)
+                    ctx.fill(CGRect(origin: .zero, size: size))
+                    layer.render(in: ctx)
+                    if let img = ctx.makeImage() {
+                        try? NSBitmapImageRep(cgImage: img).representation(using: .png, properties: [:])?
+                            .write(to: dir.appendingPathComponent("\(name)-\(title)-layers.png"))
+                    }
+                }
+            }
         }
     }
 }
