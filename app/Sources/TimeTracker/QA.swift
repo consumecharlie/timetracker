@@ -31,10 +31,32 @@ enum QA {
                 }
             }
         }
+        center.addObserver(forName: .init("com.consumemedia.timetracker.qa.dump"), object: nil, queue: .main) { _ in
+            Task { @MainActor in dumpViews() }
+        }
         center.addObserver(forName: .init("com.consumemedia.timetracker.qa.snapshot"), object: nil, queue: .main) { note in
             let name = (note.object as? String ?? "snapshot").replacingOccurrences(of: "/", with: "-")
             Task { @MainActor in snapshot(name: name) }
         }
+    }
+
+    /// Writes the main window's view tree (class, frame in window coordinates, hidden/alpha) to qa/views.txt.
+    static func dumpViews() {
+        var lines: [String] = []
+        func walk(_ v: NSView, _ depth: Int) {
+            guard depth < 40 else { return }
+            let f = v.convert(v.bounds, to: nil)
+            lines.append(String(repeating: " ", count: depth) + "\(type(of: v)) x=\(Int(f.minX)) y=\(Int(f.minY)) w=\(Int(f.width)) h=\(Int(f.height))"
+                         + (v.isHidden ? " HIDDEN" : "") + (v.alphaValue < 1 ? " alpha=\(v.alphaValue)" : ""))
+            for sub in v.subviews { walk(sub, depth + 1) }
+        }
+        for window in NSApp.windows where window.isVisible && window.title != "" {
+            lines.append("WINDOW \(window.title) \(window.frame)")
+            if let root = window.contentView?.superview ?? window.contentView { walk(root, 0) }
+        }
+        let dir = Paths.localDir.appendingPathComponent("qa", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? lines.joined(separator: "\n").write(to: dir.appendingPathComponent("views.txt"), atomically: true, encoding: .utf8)
     }
 
     static func snapshot(name: String) {
@@ -58,11 +80,6 @@ enum QA {
                                        bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
                                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
                     ctx.scaleBy(x: scale, y: scale)
-                    if !view.isFlipped {
-                        // CALayer renders in its own coordinate space; flip to match the window.
-                        ctx.translateBy(x: 0, y: size.height)
-                        ctx.scaleBy(x: 1, y: -1)
-                    }
                     NSColor.windowBackgroundColor.setFill()
                     ctx.setFillColor(NSColor.windowBackgroundColor.cgColor)
                     ctx.fill(CGRect(origin: .zero, size: size))
