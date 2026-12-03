@@ -59,6 +59,13 @@ check(promptSegs.count == 1 && promptSegs[0].prompts.count == 1
       && Activity.describe(promptSegs).contains("claude_code_prompts=[in NGTL Runner: \"Tighten"),
       "Claude Code prompts are attached to the right stretch")
 
+// A call counts the whole time, with no typing and another app in front, and wins over other Macs
+var callRows = idleAfter("office", 0, 30, "Google Chrome", bundle: "com.google.Chrome")
+for i in callRows.indices { callRows[i].call = "Zoom"; callRows[i].callTitle = "Zoom Meeting" }
+let callSegs = Activity.timeline(callRows + busy("laptop", 10, 12, "Mail", "Inbox"), cfg)
+check(total(callSegs) >= 29.5 * 60 && callSegs.allSatisfy { $0.app == "Zoom" },
+      "a call counts for its whole length, even muted and behind other windows")
+
 // Subtract existing entries
 let sub = Activity.subtract([Segment(start: 0, end: 600, machine: "m", app: "a", bundle: "b", title: "t", url: "")], [(100, 200), (500, 700)])
 check(sub.map { [$0.start, $0.end] } == [[0, 100], [200, 500]], "subtract removes covered time")

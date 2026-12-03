@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import CoreAudio
 
 /// Notes what's in front of you every few seconds and appends it to this Mac's file in iCloud Drive:
 ///   TimeTracker/events/<machine>/<YYYY-MM-DD>.jsonl
@@ -26,6 +27,7 @@ public final class Recorder {
     var manualAccessibility: Set<pid_t> = []
     let claudeCode = ClaudeCodeWatcher()
     var ticks = 0
+    var lastCall: (app: String, title: String) = ("", "")
     var observers: [NSObjectProtocol] = []
 
     public init(config: @escaping () -> AppConfig) {
@@ -158,6 +160,82 @@ public final class Recorder {
         return (best.title, best.url)
     }
 
+    // MARK: calls
+
+    /// Whether any microphone on this Mac is being used by any app. Call apps keep the microphone
+    /// open while you're muted, so this stays on for the whole call. No permission needed.
+    static func microphoneInUse() -> Bool {
+        var addr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices,
+                                              mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size) == noErr else { return false }
+        var devices = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size, &devices) == noErr else { return false }
+        for device in devices {
+            var streams = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams,
+                                                     mScope: kAudioObjectPropertyScopeInput, mElement: kAudioObjectPropertyElementMain)
+            var streamSize: UInt32 = 0
+            guard AudioObjectGetPropertyDataSize(device, &streams, 0, nil, &streamSize) == noErr, streamSize > 0 else { continue }
+            var running = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyDeviceIsRunningSomewhere,
+                                                     mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+            var value: UInt32 = 0
+            var valueSize = UInt32(MemoryLayout<UInt32>.size)
+            if AudioObjectGetPropertyData(device, &running, 0, nil, &valueSize, &value) == noErr, value != 0 { return true }
+        }
+        return false
+    }
+
+    static func windowTitles(bundle: String) -> [String] {
+        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first else { return [] }
+        let el = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(el, 0.5)
+        let windows = (attr(el, kAXWindowsAttribute) as? [AXUIElement]) ?? []
+        return windows.compactMap { attr($0, kAXTitleAttribute) as? String }
+    }
+
+    func browserTabURLs() -> [String] {
+        var urls: [String] = []
+        for app in NSWorkspace.shared.runningApplications {
+            guard let id = app.bundleIdentifier, Self.chromium.contains(id) || id == "com.apple.Safari" else { continue }
+            let source = "tell application id \"\(id)\" to get URL of every tab of every window"
+            var error: NSDictionary?
+            guard let result = NSAppleScript(source: source)?.executeAndReturnError(&error), error == nil else { continue }
+            func collect(_ d: NSAppleEventDescriptor) {
+                if d.numberOfItems == 0 { if let s = d.stringValue { urls.append(s) }; return }
+                for i in 1...d.numberOfItems { if let item = d.atIndex(i) { collect(item) } }
+            }
+            collect(result)
+        }
+        return urls
+    }
+
+    /// The call you're in, if any: a meeting window that's open (works muted, camera off, or behind
+    /// other windows), or a call app plus the microphone being in use.
+    func activeCall() -> (app: String, title: String)? {
+        if let t = Self.windowTitles(bundle: "us.zoom.xos").first(where: { $0.contains("Zoom Meeting") || $0.contains("Zoom Webinar") }) {
+            return ("Zoom", t)
+        }
+        guard Self.microphoneInUse() else { return nil }
+        for bundle in ["com.microsoft.teams2", "com.microsoft.teams"] {
+            if let t = Self.windowTitles(bundle: bundle).first(where: { $0.localizedCaseInsensitiveContains("meeting") || $0.localizedCaseInsensitiveContains("call") }) {
+                return ("Microsoft Teams", t)
+            }
+        }
+        if let t = Self.windowTitles(bundle: "com.tinyspeck.slackmacgap").first(where: { $0.localizedCaseInsensitiveContains("huddle") }) {
+            return ("Slack huddle", t)
+        }
+        if !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.FaceTime").isEmpty {
+            return ("FaceTime", "")
+        }
+        if let meet = browserTabURLs().first(where: { $0.contains("meet.google.com/") && !$0.hasSuffix("meet.google.com/") }) {
+            return ("Google Meet", Activity.shortURL(meet))
+        }
+        if !NSRunningApplication.runningApplications(withBundleIdentifier: "us.zoom.xos").isEmpty {
+            return ("Zoom", "")
+        }
+        return nil
+    }
+
     public func currentSample() -> Sample {
         let cfg = config()
         let idle = Self.idleSeconds()
@@ -200,10 +278,16 @@ public final class Recorder {
                 append(e, at: Date(timeIntervalSince1970: (e["ts"] as? Double) ?? Date().timeIntervalSince1970))
             }
         }
-        let s = currentSample()
+        var s = currentSample()
+        if ticks % 3 == 1 {  // every ~15 seconds
+            let call = activeCall()
+            lastCall = (call?.app ?? "", call?.title ?? "")
+        }
+        s.call = lastCall.app
+        s.callTitle = lastCall.title
         onSample?(s)
         let bucket = Self.idleThresholds.firstIndex { s.idle < $0 } ?? Self.idleThresholds.count
-        let key = [s.app, s.bundle, s.title, s.url, String(s.locked)].joined(separator: "\u{1f}")
+        let key = [s.app, s.bundle, s.title, s.url, String(s.locked), s.call, s.callTitle].joined(separator: "\u{1f}")
         let now = Date()
         if key != lastKey || bucket != lastBucket || now.timeIntervalSince(lastWrite) >= Self.heartbeat {
             let counts = Self.inputCounters()
@@ -211,7 +295,7 @@ public final class Recorder {
             lastCounts = counts
             append([
                 "ts": s.ts, "app": s.app, "bundle": s.bundle, "title": s.title, "url": s.url,
-                "idle": s.idle, "locked": s.locked,
+                "idle": s.idle, "locked": s.locked, "call": s.call, "callTitle": s.callTitle,
                 "keys": Int(counts.keys &- prev.keys), "clicks": Int(counts.clicks &- prev.clicks),
                 "scrolls": Int(counts.scrolls &- prev.scrolls),
             ], at: now)

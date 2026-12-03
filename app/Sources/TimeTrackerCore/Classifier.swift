@@ -42,6 +42,12 @@ public enum Classifier {
     Each segment also has an input level (keys, clicks and scrolls per minute; counts only). \
     Use it to tell what Michael was doing in an app, not just which app.
 
+    Segments whose app is a call (Zoom, Google Meet, Microsoft Teams, Slack huddle, FaceTime) are \
+    meetings Michael was in, even if other windows were in front; the title is the call window's title \
+    when there is one. A call is managing: use the meeting tasks (Client Meetings or a project's client \
+    meeting task when it's with a client, Internal Meetings when it's only Consume people). If the \
+    meeting's name or people point at a client, project or prospect, use that project's meeting task.
+
     Some segments list claude_code_prompts: prompts Michael typed into Claude Code during that stretch, \
     with the project folder it ran in and, when available, the start of the prompt. These are strong \
     evidence of which project he was working on: the folder name usually names the client, project or \

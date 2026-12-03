@@ -18,6 +18,10 @@ public struct Sample {
     /// For "claude_prompt" events: the project folder, and the start of the prompt if allowed.
     public var folder = ""
     public var text = ""
+    /// A call in progress on this Mac (Zoom, Google Meet, Teams, Slack huddle, FaceTime), even if its
+    /// window isn't in front, and the call window's title when there is one.
+    public var call = ""
+    public var callTitle = ""
 
     public init(ts: Double, machine: String, app: String = "", bundle: String = "", title: String = "",
                 url: String = "", idle: Double = 0, locked: Bool = false, event: String = "sample",
@@ -116,6 +120,8 @@ public enum Activity {
                     scrolls: (d["scrolls"] as? NSNumber)?.intValue ?? 0))
                 samples[samples.count - 1].folder = d["folder"] as? String ?? ""
                 samples[samples.count - 1].text = d["text"] as? String ?? ""
+                samples[samples.count - 1].call = d["call"] as? String ?? ""
+                samples[samples.count - 1].callTitle = d["callTitle"] as? String ?? ""
             }
         }
         samples.sort { ($0.machine, $0.ts) < ($1.machine, $1.ts) }
@@ -151,17 +157,28 @@ public enum Activity {
         var best: [Int: (idle: Double, sample: Sample)] = [:]
         for rows in byMachine.values {
             for (i, s) in rows.enumerated() {
-                if s.event != "sample" || s.locked || isPrivate(bundle: s.bundle, url: s.url, cfg) { continue }
+                if s.event != "sample" { continue }
+                // In a call, the time is the meeting's: it counts without typing, with the call's
+                // window behind others, and it beats whatever another Mac was showing.
+                let inCall = !s.call.isEmpty
+                if !inCall && (s.locked || isPrivate(bundle: s.bundle, url: s.url, cfg)) { continue }
+                var shown = s
+                if inCall {
+                    shown.app = s.call
+                    shown.bundle = "call:" + s.call
+                    shown.title = s.callTitle.isEmpty ? "\(s.call) call" : s.callTitle
+                    shown.url = ""
+                }
                 let next = i + 1 < rows.count ? rows[i + 1].ts : .infinity
                 let end = min(next, s.ts + maxSampleSpan)
-                let limit = idleLimit(s, cfg)
+                let limit = inCall ? Double.infinity : idleLimit(s, cfg)
                 let k0 = Int((s.ts / slot).rounded(.up)), k1 = Int((end / slot).rounded(.up))
                 guard k1 > k0 else { continue }
                 for k in k0..<k1 {
-                    let idleNow = s.idle + (Double(k) * slot - s.ts)
+                    let idleNow = inCall ? 0 : s.idle + (Double(k) * slot - s.ts)
                     if idleNow >= limit { break }
                     if let cur = best[k], cur.idle <= idleNow { continue }
-                    best[k] = (idleNow, s)
+                    best[k] = (idleNow, shown)
                 }
             }
         }
