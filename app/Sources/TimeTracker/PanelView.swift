@@ -27,7 +27,7 @@ struct PanelView: View {
         HStack(spacing: 14) {
             VStack(alignment: .leading, spacing: 2) {
                 if let t = model.timer {
-                    Text(Date(timeIntervalSince1970: t.start), style: .timer)
+                    Text(model.timerElapsed)
                         .font(.system(size: 34, weight: .semibold, design: .rounded)).monospacedDigit()
                     Text(model.timerOnPlaceholder ? "Sorted onto your tasks when you stop" : "On \(t.taskName)")
                         .font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -102,23 +102,37 @@ struct PanelView: View {
 
     var todayCard: some View {
         Button { open(model.reviewItems.isEmpty ? .today : .review) } label: {
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Today").font(.caption).foregroundStyle(.secondary)
-                    Text(fmtDuration(model.trackedToday)).font(.title3.weight(.semibold)).monospacedDigit()
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Today").font(.caption).foregroundStyle(.secondary)
+                        HStack(alignment: .firstTextBaseline, spacing: 2) {
+                            // Includes the running timer, like ClickUp's total.
+                            Text(fmtDuration(model.trackedToday))
+                                .font(.title3.weight(.semibold)).monospacedDigit()
+                            Text("/ \(fmtGoal(model.config.dailyGoalHours))").font(.callout).foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer()
+                    if !model.reviewItems.isEmpty {
+                        Label("\(model.reviewItems.count) to check", systemImage: "questionmark.circle.fill")
+                            .font(.callout).foregroundStyle(.orange)
+                    }
+                    Image(systemName: "chevron.right").foregroundStyle(.tertiary)
                 }
-                Spacer()
-                if !model.reviewItems.isEmpty {
-                    Label("\(model.reviewItems.count) to check", systemImage: "questionmark.circle.fill")
-                        .font(.callout).foregroundStyle(.orange)
-                }
-                Image(systemName: "chevron.right").foregroundStyle(.tertiary)
+                ProgressView(value: min(model.trackedToday / max(1, model.config.dailyGoalHours * 3600), 1))
+                    .progressViewStyle(.linear)
+                    .tint(.brandGreen)
             }
             .padding(12)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .glassCard()
+    }
+
+    func fmtGoal(_ hours: Double) -> String {
+        hours == hours.rounded() ? "\(Int(hours))h" : fmtDuration(hours * 3600)
     }
 
     // MARK: footer

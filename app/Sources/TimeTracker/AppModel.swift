@@ -181,7 +181,15 @@ final class AppModel: ObservableObject {
     var hasClickUpToken: Bool { clickUpToken != nil }
     var claudePath: String? { Classifier.findClaude(config) }
 
-    var trackedToday: Double { todayEntries.reduce(0) { $0 + $1.duration } }
+    /// Today's total including the timer that's running now, like ClickUp's. Updates every second
+    /// while a timer runs (the view refreshes with `timerElapsed`).
+    var trackedToday: Double {
+        let dayStart = Calendar.current.startOfDay(for: Date()).timeIntervalSince1970
+        let now = Date().timeIntervalSince1970
+        var total = todayEntries.filter { $0.id != timer?.id }.reduce(0) { $0 + max(0, $1.end - max($1.start, dayStart)) }
+        if let t = timer { total += max(0, now - max(t.start, dayStart)) }
+        return total
+    }
 
     var pauseLabel: String? {
         guard config.isPaused else { return nil }

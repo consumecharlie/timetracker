@@ -23,6 +23,8 @@ public struct AppConfig: Codable, Equatable {
     public var forgottenTimerMinutes: Double = 120
     /// Working this long with no timer running: suggest starting one.
     public var untrackedNudgeMinutes: Double = 10
+    /// Daily goal shown with today's total, like ClickUp's "6h 40m / 7h".
+    public var dailyGoalHours: Double = 7
     /// Entries at or above this confidence aren't flagged for the end-of-day review.
     public var reviewBelowConfidence: Double = 0.8
 
@@ -94,6 +96,7 @@ public struct AppConfig: Codable, Equatable {
         forgottenTimerMinutes = get(.forgottenTimerMinutes, forgottenTimerMinutes)
         untrackedNudgeMinutes = get(.untrackedNudgeMinutes, untrackedNudgeMinutes)
         reviewBelowConfidence = get(.reviewBelowConfidence, reviewBelowConfidence)
+        dailyGoalHours = get(.dailyGoalHours, dailyGoalHours)
         teamID = get(.teamID, teamID)
         entryTag = get(.entryTag, entryTag)
         defaultBillable = get(.defaultBillable, defaultBillable)

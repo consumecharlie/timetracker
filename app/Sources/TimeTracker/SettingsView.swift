@@ -77,6 +77,8 @@ struct MatchingTab: View {
                         value: $model.config.forgottenTimerMinutes, in: 60...480, step: 60)
                 Stepper("Suggest starting the timer after \(Int(model.config.untrackedNudgeMinutes)) min of work",
                         value: $model.config.untrackedNudgeMinutes, in: 5...60, step: 5)
+                Stepper("Daily goal: \(model.config.dailyGoalHours.formatted()) h",
+                        value: $model.config.dailyGoalHours, in: 1...12, step: 0.5)
                 Toggle("This Mac handles timers stopped elsewhere", isOn: $model.config.postsToClickUp)
                 Text("Turn this on for one Mac only: the one that's on most of the day. It sorts blocks stopped in ClickUp or on your phone, and stops forgotten timers.")
                     .font(.caption).foregroundStyle(.secondary)
