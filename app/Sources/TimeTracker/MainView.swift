@@ -120,7 +120,7 @@ struct InspectorPane: View {
             switch model.section {
             case .today:
                 if let id = model.todaySelected, let e = model.todayEntries.first(where: { $0.id == id }) {
-                    EntryInspector(entry: e)
+                    EntryInspector(entry: e).id(e.id)
                 } else { empty("Select an entry to see its details.") }
             case .review:
                 if let id = model.reviewSelected, let item = model.reviewItems.first(where: { $0.id == id }) {
@@ -246,27 +246,71 @@ struct TodayView: View {
     }
 }
 
+/// Everything about one of today's entries, with the same fixes as Review: change the task,
+/// switch billable, delete.
 struct EntryInspector: View {
     @EnvironmentObject var model: AppModel
+    @StateObject private var s = ReviewInspectorLocal()
     let entry: TimeEntry
 
+    var chosen: ClickTask? { s.chosen ?? model.catalog?.tasks[entry.taskID] }
+    var changed: Bool { (chosen?.id ?? entry.taskID) != entry.taskID }
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                Text(entry.taskName).font(.title3.weight(.semibold))
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    StatusMark(name: entry.statusName, color: entry.statusColor, type: entry.statusType)
+                    Text(entry.taskName).font(.title3.weight(.semibold)).lineLimit(2)
+                }
                 InspectorRow(label: "Project", value: entry.listName)
-                InspectorRow(label: "Time", value: "\(fmtDay(entry.start)), \(timeRange(entry.start, entry.end)) · \(fmtDuration(entry.duration))")
-                InspectorRow(label: "Note", value: entry.description)
-                InspectorRow(label: "Billable", value: entry.billable ? "Yes" : "No")
-                if model.autoEntryIDs.contains(entry.id) || entry.isAuto {
-                    Button(role: .destructive) { Task { await model.deleteEntry(entry) } } label: {
-                        Label("Delete Entry", systemImage: "trash")
+                InspectorRow(label: "Time", value: "\(fmtDay(entry.start)), \(timeRange(entry.start, entry.end)) · \(entry.running ? "running" : fmtDuration(entry.duration))")
+                if !entry.description.isEmpty { InspectorRow(label: "Note", value: entry.description) }
+                HStack(spacing: 6) {
+                    BillableToggle(billable: model.billableOverrides[entry.id] ?? entry.billable) {
+                        Task { await model.toggleBillable(entryID: entry.id, to: !(model.billableOverrides[entry.id] ?? entry.billable)) }
                     }
-                    .glassButton()
+                    Text((model.billableOverrides[entry.id] ?? entry.billable) ? "Billable" : "Not billable")
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    let auto = model.autoEntryIDs.contains(entry.id) || entry.isAuto
+                    Pill(text: auto ? "Logged by TimeTracker" : "Logged by you", tint: auto ? .brandGreen : nil)
                 }
             }
-            .padding()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Divider()
+            Text(changed ? "Move to" : "Task").font(.caption).foregroundStyle(.secondary)
+            if let chosen, changed {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(chosen.name).font(.headline)
+                    if !chosen.location.isEmpty { Text(chosen.location).font(.caption).foregroundStyle(.secondary) }
+                }
+            }
+            TaskSearchList(selectedID: chosen?.id) { s.chosen = $0 }
+            GlassGroup {
+                HStack {
+                    Button("Delete") { model.confirmDelete(entry: entry) }
+                        .glassButton()
+                        .disabled(entry.running)
+                    Spacer()
+                    if s.busy { ProgressView().controlSize(.small) }
+                    Button {
+                        guard let chosen else { return }
+                        Task { s.busy = true; await model.moveEntry(entry, to: chosen); s.busy = false; s.chosen = nil }
+                    } label: { Label("Move to This Task", systemImage: "arrow.right") }
+                    .brandGlassButton()
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!changed || s.busy || entry.running)
+                }
+            }
+            if entry.running {
+                Text("This is the running timer. Stop it to change or delete the entry.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         }
+        .padding()
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .deleteConfirmation()
     }
 }
 

@@ -532,6 +532,20 @@ final class AppModel: ObservableObject {
         reviewItems.removeAll { $0.id == item.id }
     }
 
+    /// Move any entry to another task. If TimeTracker logged it, this also teaches the rules.
+    func moveEntry(_ entry: TimeEntry, to task: ClickTask) async {
+        guard let cu = clickUp() else { return }
+        do {
+            let day = Date.dayString(Date(timeIntervalSince1970: entry.start))
+            if let row = Ledger.rows(day: day).last(where: { $0.entryID == entry.id }) {
+                try await Matcher.fix(row, task: task, cfg: config, clickUp: cu)
+            } else {
+                try await cu.updateTimeEntry(entry.id, taskID: task.id, billable: task.billable ?? entry.billable)
+            }
+        } catch { lastError = "Couldn't move the entry: \(error.localizedDescription)" }
+        await refresh()
+    }
+
     /// Flip an entry between billable and non-billable in ClickUp.
     func toggleBillable(entryID: String, to billable: Bool) async {
         guard let cu = clickUp() else { return }
