@@ -126,7 +126,10 @@ final class AppModel: ObservableObject {
     // MARK: derived
 
     var isPaused: Bool { config.isPaused }
-    var hasClickUpToken: Bool { Keychain.get(Keychain.clickUp) != nil }
+    /// Read from the Keychain once and kept in memory: reading it on every redraw made any Keychain
+    /// prompt freeze the app.
+    private lazy var clickUpToken: String? = Keychain.get(Keychain.clickUp)
+    var hasClickUpToken: Bool { clickUpToken != nil }
     var claudePath: String? { Classifier.findClaude(config) }
 
     var trackedToday: Double { todayEntries.reduce(0) { $0 + $1.duration } }
@@ -141,7 +144,7 @@ final class AppModel: ObservableObject {
     }
 
     func clickUp() -> ClickUp? {
-        guard let token = Keychain.get(Keychain.clickUp) else { return nil }
+        guard let token = clickUpToken else { return nil }
         return ClickUp(token: token, teamID: config.teamID)
     }
 
@@ -483,6 +486,8 @@ final class AppModel: ObservableObject {
 
     func saveClickUpToken(_ token: String) async {
         Keychain.set(Keychain.clickUp, token)
+        clickUpToken = Keychain.get(Keychain.clickUp)
+        objectWillChange.send()
         guard let cu = clickUp() else { clickUpUser = nil; return }
         do {
             clickUpUser = try await cu.user().name
