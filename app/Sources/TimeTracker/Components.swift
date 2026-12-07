@@ -77,6 +77,33 @@ struct Pill: View {
     }
 }
 
+extension Color {
+    /// "#6AC387" or "6ac387"
+    init?(hex: String) {
+        var h = hex.trimmingCharacters(in: .whitespaces)
+        if h.hasPrefix("#") { h.removeFirst() }
+        guard h.count == 6, let v = UInt32(h, radix: 16) else { return nil }
+        self.init(red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255)
+    }
+}
+
+/// ClickUp-style status marker next to a task name: a ring in the status colour, or a check when done.
+struct StatusMark: View {
+    let name: String
+    let color: String
+    let type: String
+
+    var body: some View {
+        let done = type == "closed" || type == "done"
+        let tint = Color(hex: color) ?? (done ? .green : .secondary)
+        Image(systemName: done ? "checkmark.circle.fill" : "circle.inset.filled")
+            .foregroundStyle(tint)
+            .font(.body)
+            .help(name.isEmpty ? "Status unknown" : name.capitalized)
+            .opacity(color.isEmpty && type.isEmpty ? 0 : 1)
+    }
+}
+
 /// ClickUp-style billable mark: a green $ when billable, greyed out when not. Click to switch.
 struct BillableToggle: View {
     let billable: Bool?
@@ -151,6 +178,7 @@ struct TaskSearchList: View {
             List(results, id: \.id) { t in
                 Button { onPick(t) } label: {
                     HStack {
+                        StatusMark(name: t.status, color: t.statusColor, type: t.statusType)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(t.name).lineLimit(1)
                             if !t.location.isEmpty {

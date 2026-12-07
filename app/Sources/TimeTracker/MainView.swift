@@ -217,9 +217,12 @@ struct TodayView: View {
             TableColumn("Time") { e in Text(timeRange(e.start, e.end)).monospacedDigit() }
                 .width(min: 160, ideal: 180)
             TableColumn("Task") { e in
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(e.taskName)
-                    if !e.listName.isEmpty { Text(e.listName).font(.caption).foregroundStyle(.secondary) }
+                HStack(spacing: 8) {
+                    StatusMark(name: e.statusName, color: e.statusColor, type: e.statusType)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(e.taskName)
+                        if !e.listName.isEmpty { Text(e.listName).font(.caption).foregroundStyle(.secondary) }
+                    }
                 }
             }
             .width(min: 220, ideal: 380)
@@ -291,7 +294,14 @@ struct ReviewView: View {
                 }
             }
             .width(min: 220, ideal: 380)
-            TableColumn("Suggested") { r in Text(r.taskName.isEmpty ? "No suggestion" : r.taskName).foregroundStyle(r.taskName.isEmpty ? .secondary : .primary) }
+            TableColumn("Suggested") { r in
+                HStack(spacing: 8) {
+                    if let t = model.catalog?.tasks[r.taskID] {
+                        StatusMark(name: t.status, color: t.statusColor, type: t.statusType)
+                    }
+                    Text(r.taskName.isEmpty ? "No suggestion" : r.taskName).foregroundStyle(r.taskName.isEmpty ? .secondary : .primary)
+                }
+            }
                 .width(min: 140, ideal: 200)
             TableColumn("$") { r in
                 let b = model.billable(for: r)

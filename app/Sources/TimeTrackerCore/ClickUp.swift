@@ -17,6 +17,10 @@ public struct TimeEntry: Identifiable, Equatable {
     public var running: Bool
     public var tags: [String]
     public var description: String
+    /// The task's status, as ClickUp shows it next to the name: its colour, and whether it counts as done.
+    public var statusName = ""
+    public var statusColor = ""
+    public var statusType = ""
 
     public var duration: Double { end - start }
     public var isAuto: Bool { tags.contains("auto") }
@@ -39,6 +43,10 @@ public struct TimeEntry: Identifiable, Equatable {
         billable = d["billable"] as? Bool ?? false
         tags = (d["tags"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
         description = d["description"] as? String ?? ""
+        let status = task["status"] as? [String: Any] ?? [:]
+        statusName = status["status"] as? String ?? ""
+        statusColor = status["color"] as? String ?? ""
+        statusType = status["type"] as? String ?? ""
     }
 
     public init(id: String, taskID: String, taskName: String, listName: String = "", start: Double, end: Double,

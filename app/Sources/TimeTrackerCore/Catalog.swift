@@ -13,6 +13,8 @@ public struct ClickTask: Codable, Identifiable, Hashable {
     public var assigned = false
     public var status = ""
     public var listID = ""
+    public var statusColor = ""
+    public var statusType = ""
 
     public init(id: String, name: String, list: String = "", folder: String = "", space: String = "",
                 uses: Int = 0, seconds: Double = 0, billable: Bool? = nil, assigned: Bool = false, status: String = "",
@@ -22,7 +24,7 @@ public struct ClickTask: Codable, Identifiable, Hashable {
         self.listID = listID
     }
 
-    enum CodingKeys: String, CodingKey { case id, name, list, folder, space, uses, seconds, billable, assigned, status, listID }
+    enum CodingKeys: String, CodingKey { case id, name, list, folder, space, uses, seconds, billable, assigned, status, listID, statusColor, statusType }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -37,6 +39,16 @@ public struct ClickTask: Codable, Identifiable, Hashable {
         assigned = (try? c.decode(Bool.self, forKey: .assigned)) ?? false
         status = (try? c.decode(String.self, forKey: .status)) ?? ""
         listID = (try? c.decode(String.self, forKey: .listID)) ?? ""
+        statusColor = (try? c.decode(String.self, forKey: .statusColor)) ?? ""
+        statusType = (try? c.decode(String.self, forKey: .statusType)) ?? ""
+    }
+
+    /// Fill status name, colour and type from a ClickUp task's "status" object.
+    mutating func setStatus(_ raw: Any?) {
+        guard let st = raw as? [String: Any] else { return }
+        status = st["status"] as? String ?? status
+        statusColor = st["color"] as? String ?? statusColor
+        statusType = st["type"] as? String ?? statusType
     }
 
     public var location: String {
@@ -91,6 +103,7 @@ public struct Catalog: Codable {
                 lists[listID] = (rec.list, rec.folder, rec.space, max(started, lists[listID]?.lastUsed ?? 0))
             }
             let billable = e["billable"] as? Bool ?? false
+            rec.setStatus(t["status"])
             rec.uses += 1
             rec.seconds += max(0, (Double("\(e["duration"] ?? 0)") ?? 0) / 1000)
             rec.billable = billable
@@ -111,6 +124,7 @@ public struct Catalog: Codable {
                     status: (t["status"] as? [String: Any])?["status"] as? String ?? "", listID: listID)
             }
             tasks[id]?.assigned = true
+            tasks[id]?.setStatus(t["status"])
             if !listID.isEmpty && lists[listID] == nil, let rec = tasks[id] {
                 lists[listID] = (rec.list, rec.folder, rec.space, now)
             }
@@ -121,11 +135,12 @@ public struct Catalog: Codable {
         for (listID, where_) in recent {
             guard let listTasks = try? await cu.listTasks(listID) else { continue }
             for t in listTasks {
-                guard let id = t["id"] as? String, tasks[id] == nil else { continue }
-                tasks[id] = ClickTask(
-                    id: id, name: t["name"] as? String ?? "", list: where_.list, folder: where_.folder,
-                    space: where_.space, status: (t["status"] as? [String: Any])?["status"] as? String ?? "",
-                    listID: listID)
+                guard let id = t["id"] as? String else { continue }
+                if tasks[id] == nil {
+                    tasks[id] = ClickTask(id: id, name: t["name"] as? String ?? "", list: where_.list, folder: where_.folder,
+                                          space: where_.space, listID: listID)
+                }
+                tasks[id]?.setStatus(t["status"])  // current status, fresher than the one on old entries
             }
         }
         for (id, t) in tasks where t.billable == nil {
