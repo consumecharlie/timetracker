@@ -93,7 +93,7 @@ struct MainToolbar: ToolbarContent {
                 Task { if model.timer == nil { await model.startTimer() } else { await model.stopTimer() } }
             } label: {
                 if let t = model.timer {
-                    Label { Text(Date(timeIntervalSince1970: t.start), style: .timer).monospacedDigit() } icon: { Image(systemName: "stop.fill") }
+                    Label { Text(model.timerElapsed.isEmpty ? " " : model.timerElapsed).monospacedDigit() } icon: { Image(systemName: "stop.fill") }
                         .labelStyle(.titleAndIcon)
                 } else {
                     Label("Start Timer", systemImage: "play.fill")
@@ -221,11 +221,11 @@ struct TodayView: View {
                     if !e.listName.isEmpty { Text(e.listName).font(.caption).foregroundStyle(.secondary) }
                 }
             }
-            .width(min: 200, ideal: 340).customizationID("task")
+            .width(min: 160, ideal: 240).customizationID("task")
             TableColumn("Date") { e in Text(fmtDay(e.start)) }
-                .width(min: 80, ideal: 90).customizationID("date")
+                .width(min: 76, ideal: 84).customizationID("date")
             TableColumn("Time") { e in Text(timeRange(e.start, e.end)).monospacedDigit() }
-                .width(min: 160, ideal: 180).customizationID("time")
+                .width(min: 170, ideal: 180).customizationID("time")
             TableColumn("$") { e in
                 BillableToggle(billable: e.billable) { Task { await model.toggleBillable(entryID: e.id, to: !e.billable) } }
             }
@@ -238,7 +238,7 @@ struct TodayView: View {
             }
             .width(min: 80, ideal: 100).customizationID("loggedBy")
             TableColumn("Note") { e in Text(e.description).foregroundStyle(.secondary).lineLimit(2) }
-                .width(min: 80, ideal: 160).customizationID("note")
+                .width(min: 80, ideal: 140).customizationID("note")
             TableColumn("") { e in DeleteButton { model.confirmDelete(entry: e) }.disabled(e.running) }
                 .width(28).customizationID("delete")
         }
@@ -299,11 +299,11 @@ struct ReviewView: View {
                     Text(r.description).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 }
             }
-            .width(min: 200, ideal: 340).customizationID("task")
+            .width(min: 160, ideal: 240).customizationID("task")
             TableColumn("Date") { r in Text(fmtDay(r.start)) }
-                .width(min: 80, ideal: 90).customizationID("date")
+                .width(min: 76, ideal: 84).customizationID("date")
             TableColumn("Time") { r in Text(timeRange(r.start, r.end)).monospacedDigit() }
-                .width(min: 160, ideal: 180).customizationID("time")
+                .width(min: 170, ideal: 180).customizationID("time")
             TableColumn("$") { r in
                 let b = model.billable(for: r)
                 if let id = r.entryID {
