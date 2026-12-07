@@ -70,6 +70,8 @@ public struct Catalog: Codable {
     /// Rebuilt every few hours so tasks created or first used today show up.
     public var isStale: Bool {
         guard let builtAt else { return true }
+        // Lists saved before status colours were recorded get refreshed once.
+        if !tasks.isEmpty && !tasks.values.contains(where: { !$0.statusColor.isEmpty }) { return true }
         return Date().timeIntervalSince1970 - builtAt > 3 * 3600
     }
 
