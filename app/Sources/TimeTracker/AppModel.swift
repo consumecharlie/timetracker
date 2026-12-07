@@ -90,6 +90,7 @@ final class AppModel: ObservableObject {
         if !Recorder.hasAccessibility { Recorder.requestAccessibility() }
         if config.postsToClickUp { Rules.ensureExists() }
         notifications = NotificationHandler(model: self)
+        QA.install(self)  // at launch, so checks work even if the menu bar icon is hidden
         startTimerPolling()
         refreshTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.hasAccessibility = Recorder.hasAccessibility }

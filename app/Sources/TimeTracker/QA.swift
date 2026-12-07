@@ -12,7 +12,11 @@ enum QA {
     static var openMain: (() -> Void)?
     static var openSettings: (() -> Void)?
 
+    private static var installed = false
+
     static func install(_ model: AppModel) {
+        guard !installed else { return }
+        installed = true
         let center = DistributedNotificationCenter.default()
         center.addObserver(forName: .init("com.consumemedia.timetracker.qa.show"), object: nil, queue: .main) { note in
             let page = note.object as? String ?? "today"
@@ -20,7 +24,7 @@ enum QA {
                 if page == "settings" { openSettings?(); return }
                 if let s = AppSection(rawValue: page) { model.section = s }
                 model.showInspector = true
-                openMain?()
+                if let openMain { openMain() } else { NSApp.windows.first { $0.title != "" && $0.frame.width > 600 }?.makeKeyAndOrderFront(nil) }
                 NSApp.activate(ignoringOtherApps: true)
                 // Select the first row so the inspector has something to show.
                 switch model.section {
@@ -106,7 +110,6 @@ struct MenuBarLabel: View {
             .onAppear {
                 QA.openMain = { openWindow(id: "main") }
                 QA.openSettings = { openSettings(); NSApp.activate(ignoringOtherApps: true) }
-                QA.install(model)
             }
         if let t = model.timer {
             Text(Date(timeIntervalSince1970: t.start), style: .timer).monospacedDigit()
