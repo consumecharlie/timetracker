@@ -73,6 +73,47 @@ final class AppModel: ObservableObject {
     @Published var lastSort: SortResult?
     @Published var timerNotice: String?
     @Published var billableOverrides: [String: Bool] = [:]
+
+    // Column order and visibility for the lists, remembered between launches.
+    @Published var todayColumns = AppModel.loadColumns(TimeEntry.self, "todayColumns") {
+        didSet { AppModel.saveColumns(todayColumns, "todayColumns") }
+    }
+    @Published var reviewColumns = AppModel.loadColumns(EntryRow.self, "reviewColumns") {
+        didSet { AppModel.saveColumns(reviewColumns, "reviewColumns") }
+    }
+    @Published var pendingDelete: PendingDelete?
+
+    struct PendingDelete: Identifiable {
+        let id = UUID()
+        let title: String
+        let detail: String
+        let action: () async -> Void
+    }
+
+    static func loadColumns<T>(_ type: T.Type, _ key: String) -> TableColumnCustomization<T> {
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let c = try? JSONDecoder().decode(TableColumnCustomization<T>.self, from: data) else { return .init() }
+        return c
+    }
+
+    static func saveColumns<T>(_ c: TableColumnCustomization<T>, _ key: String) {
+        if let data = try? JSONEncoder().encode(c) { UserDefaults.standard.set(data, forKey: key) }
+    }
+
+    func confirmDelete(entry e: TimeEntry) {
+        pendingDelete = PendingDelete(title: "Delete this time entry from ClickUp?",
+                                      detail: "\(e.taskName), \(fmtDay(e.start)), \(fmtClockRange(e.start, e.end))") { [weak self] in
+            await self?.deleteEntry(e)
+        }
+    }
+
+    func confirmDelete(row r: EntryRow) {
+        guard r.entryID != nil else { dismiss(r); return }  // not in ClickUp yet: just skip it
+        pendingDelete = PendingDelete(title: "Delete this time entry from ClickUp?",
+                                      detail: "\(r.taskName.isEmpty ? "Unsorted" : r.taskName), \(fmtDay(r.start)), \(fmtClockRange(r.start, r.end))") { [weak self] in
+            await self?.deleteReviewed(r)
+        }
+    }
     private var watchedPlaceholderID: String?
     private var watchedPlaceholderStart: Double = 0
     private var pollTimer: Timer?

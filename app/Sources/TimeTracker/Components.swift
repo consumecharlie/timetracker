@@ -104,6 +104,35 @@ struct StatusMark: View {
     }
 }
 
+/// The red trash button at the end of a row.
+struct DeleteButton: View {
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) { Image(systemName: "trash").foregroundStyle(.red) }
+            .buttonStyle(.plain)
+            .help("Delete")
+    }
+}
+
+/// Asks before anything is removed from ClickUp.
+struct DeleteConfirmation: ViewModifier {
+    @EnvironmentObject var model: AppModel
+    func body(content: Content) -> some View {
+        content.alert(model.pendingDelete?.title ?? "", isPresented: Binding(
+            get: { model.pendingDelete != nil }, set: { if !$0 { model.pendingDelete = nil } })) {
+            Button("Delete", role: .destructive) {
+                if let p = model.pendingDelete { Task { await p.action() } }
+                model.pendingDelete = nil
+            }
+            Button("Cancel", role: .cancel) { model.pendingDelete = nil }
+        } message: { Text(model.pendingDelete?.detail ?? "") }
+    }
+}
+
+extension View {
+    func deleteConfirmation() -> some View { modifier(DeleteConfirmation()) }
+}
+
 /// ClickUp-style billable mark: a green $ when billable, greyed out when not. Click to switch.
 struct BillableToggle: View {
     let billable: Bool?

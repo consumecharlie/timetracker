@@ -211,34 +211,38 @@ struct TodayView: View {
     }
 
     var todayTable: some View {
-        Table(model.todayEntries, selection: $model.todaySelected) {
-            TableColumn("Date") { e in Text(fmtDay(e.start)) }
-                .width(min: 80, ideal: 90)
-            TableColumn("Time") { e in Text(timeRange(e.start, e.end)).monospacedDigit() }
-                .width(min: 160, ideal: 180)
+        // Drag headers to reorder; right-click a header to hide or show columns.
+        Table(model.todayEntries, selection: $model.todaySelected, columnCustomization: $model.todayColumns) {
+            TableColumn("Status") { e in StatusMark(name: e.statusName, color: e.statusColor, type: e.statusType) }
+                .width(44).customizationID("status")
             TableColumn("Task") { e in
-                HStack(spacing: 8) {
-                    StatusMark(name: e.statusName, color: e.statusColor, type: e.statusType)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(e.taskName)
-                        if !e.listName.isEmpty { Text(e.listName).font(.caption).foregroundStyle(.secondary) }
-                    }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(e.taskName)
+                    if !e.listName.isEmpty { Text(e.listName).font(.caption).foregroundStyle(.secondary) }
                 }
             }
-            .width(min: 220, ideal: 380)
-            TableColumn("Duration") { e in Text(e.running ? "Running" : fmtDuration(e.duration)).monospacedDigit() }
-                .width(min: 70, ideal: 80)
+            .width(min: 200, ideal: 340).customizationID("task")
+            TableColumn("Date") { e in Text(fmtDay(e.start)) }
+                .width(min: 80, ideal: 90).customizationID("date")
+            TableColumn("Time") { e in Text(timeRange(e.start, e.end)).monospacedDigit() }
+                .width(min: 160, ideal: 180).customizationID("time")
             TableColumn("$") { e in
                 BillableToggle(billable: e.billable) { Task { await model.toggleBillable(entryID: e.id, to: !e.billable) } }
             }
-            .width(28)
+            .width(28).customizationID("billable")
+            TableColumn("Duration") { e in Text(e.running ? "Running" : fmtDuration(e.duration)).monospacedDigit() }
+                .width(min: 64, ideal: 74).customizationID("duration")
             TableColumn("Logged by") { e in
                 let auto = model.autoEntryIDs.contains(e.id) || e.isAuto
                 Pill(text: auto ? "TimeTracker" : "You", tint: auto ? .brandGreen : nil)
             }
-            .width(min: 90, ideal: 110)
+            .width(min: 80, ideal: 100).customizationID("loggedBy")
             TableColumn("Note") { e in Text(e.description).foregroundStyle(.secondary).lineLimit(2) }
+                .width(min: 80, ideal: 160).customizationID("note")
+            TableColumn("") { e in DeleteButton { model.confirmDelete(entry: e) }.disabled(e.running) }
+                .width(28).customizationID("delete")
         }
+        .deleteConfirmation()
     }
 }
 
@@ -281,28 +285,25 @@ struct ReviewView: View {
     }
 
     var reviewTable: some View {
-        Table(model.reviewItems, selection: $model.reviewSelected) {
-            TableColumn("Date") { r in Text(fmtDay(r.start)) }
-                .width(min: 80, ideal: 90)
-            TableColumn("Time") { r in Text(timeRange(r.start, r.end)).monospacedDigit() }
-                .width(min: 160, ideal: 180)
-            TableColumn("Minutes") { r in Text("\(Int(r.minutes.rounded()))").monospacedDigit() }.width(min: 50, ideal: 60)
-            TableColumn("What happened") { r in
+        // Drag headers to reorder; right-click a header to hide or show columns.
+        Table(model.reviewItems, selection: $model.reviewSelected, columnCustomization: $model.reviewColumns) {
+            TableColumn("Status") { r in
+                if let t = model.catalog?.tasks[r.taskID] {
+                    StatusMark(name: t.status, color: t.statusColor, type: t.statusType)
+                }
+            }
+            .width(44).customizationID("status")
+            TableColumn("Task") { r in
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(r.description).lineLimit(2)
-                    Text(r.apps.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                }
-            }
-            .width(min: 220, ideal: 380)
-            TableColumn("Suggested") { r in
-                HStack(spacing: 8) {
-                    if let t = model.catalog?.tasks[r.taskID] {
-                        StatusMark(name: t.status, color: t.statusColor, type: t.statusType)
-                    }
                     Text(r.taskName.isEmpty ? "No suggestion" : r.taskName).foregroundStyle(r.taskName.isEmpty ? .secondary : .primary)
+                    Text(r.description).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 }
             }
-                .width(min: 140, ideal: 200)
+            .width(min: 200, ideal: 340).customizationID("task")
+            TableColumn("Date") { r in Text(fmtDay(r.start)) }
+                .width(min: 80, ideal: 90).customizationID("date")
+            TableColumn("Time") { r in Text(timeRange(r.start, r.end)).monospacedDigit() }
+                .width(min: 160, ideal: 180).customizationID("time")
             TableColumn("$") { r in
                 let b = model.billable(for: r)
                 if let id = r.entryID {
@@ -311,9 +312,17 @@ struct ReviewView: View {
                     BillableToggle(billable: b)  // not in ClickUp yet: follows the task you pick
                 }
             }
-            .width(28)
-            TableColumn("Sure") { r in ConfidenceBadge(value: r.confidence) }.width(min: 60, ideal: 70)
+            .width(28).customizationID("billable")
+            TableColumn("Duration") { r in Text(fmtDuration(r.end - r.start)).monospacedDigit() }
+                .width(min: 64, ideal: 74).customizationID("duration")
+            TableColumn("Apps") { r in Text(r.apps.joined(separator: ", ")).foregroundStyle(.secondary).lineLimit(2) }
+                .width(min: 80, ideal: 160).customizationID("apps")
+            TableColumn("Sure") { r in ConfidenceBadge(value: r.confidence) }
+                .width(min: 60, ideal: 70).customizationID("sure")
+            TableColumn("") { r in DeleteButton { model.confirmDelete(row: r) } }
+                .width(28).customizationID("delete")
         }
+        .deleteConfirmation()
         .onAppear { if model.reviewSelected == nil { model.reviewSelected = model.reviewItems.first?.id } }
     }
 }
