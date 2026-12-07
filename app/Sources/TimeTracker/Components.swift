@@ -124,7 +124,8 @@ struct InspectorRow: View {
     }
 }
 
-func timeRange(_ start: Double, _ end: Double) -> String { "\(fmtTime(start))–\(fmtTime(end))" }
+/// "4:41 pm - 4:44 pm EST"
+func timeRange(_ start: Double, _ end: Double) -> String { fmtClockRange(start, end) }
 
 // MARK: - Task choosing
 

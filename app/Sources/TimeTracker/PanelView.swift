@@ -72,7 +72,7 @@ struct PanelView: View {
     func receiptCard(_ sort: SortResult) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Last block · \(fmtTime(sort.start))–\(fmtTime(sort.end))").font(.caption).foregroundStyle(.secondary)
+                Text("Last block · \(fmtDay(sort.start)), \(fmtClockRange(sort.start, sort.end))").font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Text(fmtDuration(sort.postedMinutes * 60)).font(.caption.weight(.semibold)).monospacedDigit()
             }

@@ -212,8 +212,10 @@ struct TodayView: View {
 
     var todayTable: some View {
         Table(model.todayEntries, selection: $model.todaySelected) {
+            TableColumn("Date") { e in Text(fmtDay(e.start)) }
+                .width(min: 80, ideal: 90)
             TableColumn("Time") { e in Text(timeRange(e.start, e.end)).monospacedDigit() }
-                .width(min: 90, ideal: 100)
+                .width(min: 160, ideal: 180)
             TableColumn("Task") { e in
                 VStack(alignment: .leading, spacing: 1) {
                     Text(e.taskName)
@@ -246,7 +248,7 @@ struct EntryInspector: View {
             VStack(alignment: .leading, spacing: 14) {
                 Text(entry.taskName).font(.title3.weight(.semibold))
                 InspectorRow(label: "Project", value: entry.listName)
-                InspectorRow(label: "Time", value: "\(timeRange(entry.start, entry.end)) · \(fmtDuration(entry.duration))")
+                InspectorRow(label: "Time", value: "\(fmtDay(entry.start)), \(timeRange(entry.start, entry.end)) · \(fmtDuration(entry.duration))")
                 InspectorRow(label: "Note", value: entry.description)
                 InspectorRow(label: "Billable", value: entry.billable ? "Yes" : "No")
                 if model.autoEntryIDs.contains(entry.id) || entry.isAuto {
@@ -277,13 +279,10 @@ struct ReviewView: View {
 
     var reviewTable: some View {
         Table(model.reviewItems, selection: $model.reviewSelected) {
-            TableColumn("Time") { r in
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(timeRange(r.start, r.end)).monospacedDigit()
-                    Text(r.day).font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            .width(min: 90, ideal: 100)
+            TableColumn("Date") { r in Text(fmtDay(r.start)) }
+                .width(min: 80, ideal: 90)
+            TableColumn("Time") { r in Text(timeRange(r.start, r.end)).monospacedDigit() }
+                .width(min: 160, ideal: 180)
             TableColumn("Minutes") { r in Text("\(Int(r.minutes.rounded()))").monospacedDigit() }.width(min: 50, ideal: 60)
             TableColumn("What happened") { r in
                 VStack(alignment: .leading, spacing: 1) {
@@ -322,7 +321,7 @@ struct ReviewInspector: View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 10) {
                 Text(item.description).font(.title3.weight(.semibold)).lineLimit(3)
-                InspectorRow(label: "Time", value: "\(item.day) · \(timeRange(item.start, item.end)) · \(Int(item.minutes.rounded())) min")
+                InspectorRow(label: "Time", value: "\(fmtDay(item.start)), \(timeRange(item.start, item.end)) · \(Int(item.minutes.rounded())) min")
                 InspectorRow(label: "Why TimeTracker suggested this", value: item.reason)
                 InspectorRow(label: "Apps", value: item.apps.joined(separator: ", "))
             }
@@ -409,7 +408,8 @@ struct TestDayView: View {
             } else if let r = model.testResult, !testRows(r).isEmpty {
                 TestSummary(result: r, corrections: model.testSaved).padding(.horizontal, 12).padding(.vertical, 6)
                 Table(testRows(model.testResult), selection: $model.testSelected) {
-                    TableColumn("Time") { r in Text(timeRange(r.row.start, r.row.end)).monospacedDigit() }.width(min: 90, ideal: 100)
+                    TableColumn("Date") { r in Text(fmtDay(r.row.start)) }.width(min: 80, ideal: 90)
+                    TableColumn("Time") { r in Text(timeRange(r.row.start, r.row.end)).monospacedDigit() }.width(min: 160, ideal: 180)
                     TableColumn("Min") { r in Text("\(Int(r.row.minutes.rounded()))").monospacedDigit() }.width(min: 34, ideal: 40)
                     TableColumn("Would") { r in
                         Pill(text: r.bucket, tint: r.bucket == "Auto" ? .green : r.bucket == "Ask" ? .orange : nil)
@@ -492,7 +492,7 @@ struct TestInspector: View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 10) {
                 Text(row.description).font(.title3.weight(.semibold)).lineLimit(3)
-                InspectorRow(label: "Time", value: "\(timeRange(row.start, row.end)) · \(Int(row.minutes.rounded())) min")
+                InspectorRow(label: "Time", value: "\(fmtDay(row.start)), \(timeRange(row.start, row.end)) · \(Int(row.minutes.rounded())) min")
                 InspectorRow(label: "Suggested", value: row.taskName.isEmpty ? row.kind : row.taskName + (row.location.isEmpty ? "" : " · " + row.location))
                 InspectorRow(label: "Why", value: row.reason)
                 InspectorRow(label: "Apps", value: row.apps.joined(separator: ", "))

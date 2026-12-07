@@ -211,6 +211,32 @@ public func fmtTime(_ ts: Double, seconds: Bool = false) -> String {
     return f.string(from: Date(timeIntervalSince1970: ts))
 }
 
+/// "Mon, Dec 7"
+public func fmtDay(_ ts: Double) -> String {
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_US")
+    f.dateFormat = "EEE, MMM d"
+    return f.string(from: Date(timeIntervalSince1970: ts))
+}
+
+/// "4:41 pm"
+public func fmtClock(_ ts: Double) -> String {
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_US")
+    f.dateFormat = "h:mm a"
+    f.amSymbol = "am"
+    f.pmSymbol = "pm"
+    return f.string(from: Date(timeIntervalSince1970: ts))
+}
+
+/// "4:41 pm - 4:44 pm EST"
+public func fmtClockRange(_ start: Double, _ end: Double) -> String {
+    let z = DateFormatter()
+    z.locale = Locale(identifier: "en_US")
+    z.dateFormat = "zzz"
+    return "\(fmtClock(start)) - \(fmtClock(end)) \(z.string(from: Date(timeIntervalSince1970: start)))"
+}
+
 public func fmtDuration(_ seconds: Double) -> String {
     let total = Int(seconds.rounded())
     let h = total / 3600, m = (total % 3600) / 60, s = total % 60

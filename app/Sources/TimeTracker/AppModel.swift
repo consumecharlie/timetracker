@@ -423,7 +423,7 @@ final class AppModel: ObservableObject {
             _ = try? await cu.stopTimer()
             timer = nil
             watchedPlaceholderID = nil
-            timerNotice = "Your timer was left running. It was stopped and only time up to \(fmtTime(lastActive)) was logged."
+            timerNotice = "Your timer was left running. It was stopped and only time up to \(fmtClock(lastActive)) was logged."
             await sortFinished(entryID: cur.id, start: cur.start, end: lastActive, forgotten: true)
         } else if away >= config.timerNudgeMinutes * 60 {
             if !nudgedAway {
