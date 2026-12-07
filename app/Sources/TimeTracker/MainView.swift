@@ -84,17 +84,23 @@ struct MainToolbar: ToolbarContent {
                     Button("Pause Until Tomorrow") { model.pause(minutes: nil) }
                 }
             } label: {
-                Label(model.isPaused ? "Resume" : "Pause", systemImage: model.isPaused ? "play.fill" : "pause.fill")
+                Label(model.isPaused ? "Resume Recording" : "Pause Recording", systemImage: model.isPaused ? "record.circle" : "pause.circle")
             }
             .help(model.isPaused ? "Resume recording" : "Pause recording")
         }
         ToolbarItem(placement: .primaryAction) {
-            Button { Task { await model.runMatcher() } } label: {
-                Label("Sync Now", systemImage: "arrow.triangle.2.circlepath")
+            Button {
+                Task { if model.timer == nil { await model.startTimer() } else { await model.stopTimer() } }
+            } label: {
+                if let t = model.timer {
+                    Label { Text(Date(timeIntervalSince1970: t.start), style: .timer).monospacedDigit() } icon: { Image(systemName: "stop.fill") }
+                        .labelStyle(.titleAndIcon)
+                } else {
+                    Label("Start Timer", systemImage: "play.fill")
+                }
             }
-            .disabled(!model.config.postsToClickUp || model.running)
-            .help(model.config.postsToClickUp ? "Match new activity and post confident entries now"
-                                              : "Turn on posting in Settings › Matching to sync")
+            .disabled(model.timerBusy || !model.hasClickUpToken)
+            .help(model.timer == nil ? "Start timer" : "Stop timer and sort the time onto your tasks")
         }
         ToolbarItem(placement: .primaryAction) {
             Button { withAnimation(.snappy) { model.showInspector.toggle() } } label: {
@@ -309,7 +315,7 @@ struct ReviewInspector: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Divider()
-            Text("Log to").font(.caption).foregroundStyle(.secondary)
+            Text(item.entryID != nil ? "Logged to" : "Log to").font(.caption).foregroundStyle(.secondary)
             if let chosen {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(chosen.name).font(.headline)
@@ -319,17 +325,31 @@ struct ReviewInspector: View {
             TaskSearchList(selectedID: chosen?.id) { s.chosen = $0 }
             GlassGroup {
                 HStack {
-                    Button("Skip") { model.dismiss(item); done() }
-                        .glassButton()
-                        .help("Don't log this time")
+                    let posted = item.entryID != nil
+                    let changed = (chosen?.id ?? item.taskID) != item.taskID
+                    if posted {
+                        Button("Delete") { Task { await model.deleteReviewed(item); done() } }
+                            .glassButton()
+                            .help("This wasn't work: remove the entry from ClickUp")
+                    } else {
+                        Button("Skip") { model.dismiss(item); done() }
+                            .glassButton()
+                            .help("Don't log this time")
+                    }
                     Spacer()
                     if s.busy { ProgressView().controlSize(.small) }
-                    Button {
-                        Task { s.busy = true; await model.accept(item, task: chosen); s.busy = false; done() }
-                    } label: { Label("Log Time", systemImage: "checkmark") }
-                    .brandGlassButton()
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(chosen == nil || s.busy)
+                    if posted && !changed {
+                        Button { model.dismiss(item); done() } label: { Label("Looks Right", systemImage: "checkmark") }
+                            .brandGlassButton()
+                            .keyboardShortcut(.defaultAction)
+                    } else {
+                        Button {
+                            Task { s.busy = true; await model.accept(item, task: chosen); s.busy = false; done() }
+                        } label: { Label(posted ? "Move to This Task" : "Log Time", systemImage: posted ? "arrow.right" : "checkmark") }
+                        .brandGlassButton()
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(chosen == nil || s.busy)
+                    }
                 }
             }
         }

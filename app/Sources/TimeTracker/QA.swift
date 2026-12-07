@@ -101,14 +101,15 @@ struct MenuBarLabel: View {
     @Environment(\.openSettings) private var openSettings
 
     var body: some View {
-        Image(systemName: model.isPaused ? "pause.circle.fill" : "clock.fill")
+        // Like ClickUp's menu bar timer: an icon, and the running time while a timer is on.
+        Image(systemName: model.timer != nil ? "stopwatch.fill" : (model.isPaused ? "pause.circle.fill" : "stopwatch"))
             .onAppear {
                 QA.openMain = { openWindow(id: "main") }
                 QA.openSettings = { openSettings(); NSApp.activate(ignoringOtherApps: true) }
                 QA.install(model)
             }
-        if !model.reviewItems.isEmpty {
-            Text("\(model.reviewItems.count)")  // entries waiting for a look
+        if let t = model.timer {
+            Text(Date(timeIntervalSince1970: t.start), style: .timer).monospacedDigit()
         }
     }
 }

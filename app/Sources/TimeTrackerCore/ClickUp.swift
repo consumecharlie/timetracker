@@ -55,6 +55,7 @@ public protocol ClickUpAPI {
     func createTimeEntry(taskID: String, start: Double, duration: Double, description: String,
                          billable: Bool, tag: String?) async throws -> String
     func deleteTimeEntry(_ id: String) async throws
+    func updateTimeEntry(_ id: String, taskID: String, billable: Bool) async throws
 }
 
 public final class ClickUp: ClickUpAPI {
@@ -151,6 +152,41 @@ public final class ClickUp: ClickUpAPI {
     public func deleteTimeEntry(_ id: String) async throws {
         let team = try await resolveTeamID()
         try await request("DELETE", "team/\(team)/time_entries/\(id)")
+    }
+
+    /// Move an entry to another task (used when you fix an entry in the end-of-day review).
+    public func updateTimeEntry(_ id: String, taskID: String, billable: Bool) async throws {
+        let team = try await resolveTeamID()
+        try await request("PUT", "team/\(team)/time_entries/\(id)", body: ["tid": taskID, "billable": billable])
+    }
+
+    // MARK: the running timer
+
+    /// The timer running right now for you in ClickUp, from any device, or nil.
+    public func currentTimer() async throws -> TimeEntry? {
+        let team = try await resolveTeamID()
+        let data = try await request("GET", "team/\(team)/time_entries/current")
+        guard let d = data["data"] as? [String: Any], d["id"] != nil else { return nil }
+        return TimeEntry(d, now: Date().timeIntervalSince1970)
+    }
+
+    /// Start ClickUp's timer on a task. ClickUp stops any other timer you had running.
+    @discardableResult
+    public func startTimer(taskID: String, description: String, billable: Bool) async throws -> TimeEntry? {
+        let team = try await resolveTeamID()
+        let data = try await request("POST", "team/\(team)/time_entries/start",
+                                     body: ["tid": taskID, "description": description, "billable": billable])
+        guard let d = data["data"] as? [String: Any] else { return nil }
+        return TimeEntry(d, now: Date().timeIntervalSince1970)
+    }
+
+    /// Stop ClickUp's running timer. Returns the finished entry.
+    @discardableResult
+    public func stopTimer() async throws -> TimeEntry? {
+        let team = try await resolveTeamID()
+        let data = try await request("POST", "team/\(team)/time_entries/stop")
+        guard let d = data["data"] as? [String: Any] else { return nil }
+        return TimeEntry(d, now: Date().timeIntervalSince1970)
     }
 
     /// Open tasks assigned to you, with where they live.

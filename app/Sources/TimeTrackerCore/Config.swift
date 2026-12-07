@@ -15,6 +15,17 @@ public struct AppConfig: Codable, Equatable {
     public var intervalMinutes: Int = 30
     public var claudePath: String = ""
 
+    // Timer: TimeTracker's play/stop runs ClickUp's timer on this placeholder task; stopping sorts the block.
+    public var placeholderTaskID: String = "17tvzmuyc24"
+    /// Away from every Mac this long with the timer running: nudge.
+    public var timerNudgeMinutes: Double = 20
+    /// Away this long: the timer was forgotten. It's stopped at the last moment you were active.
+    public var forgottenTimerMinutes: Double = 120
+    /// Working this long with no timer running: suggest starting one.
+    public var untrackedNudgeMinutes: Double = 10
+    /// Entries at or above this confidence aren't flagged for the end-of-day review.
+    public var reviewBelowConfidence: Double = 0.8
+
     // ClickUp
     public var teamID: String = ""
     public var entryTag: String = "auto"
@@ -78,6 +89,11 @@ public struct AppConfig: Codable, Equatable {
         confidenceThreshold = get(.confidenceThreshold, confidenceThreshold)
         intervalMinutes = get(.intervalMinutes, intervalMinutes)
         claudePath = get(.claudePath, claudePath)
+        placeholderTaskID = get(.placeholderTaskID, placeholderTaskID)
+        timerNudgeMinutes = get(.timerNudgeMinutes, timerNudgeMinutes)
+        forgottenTimerMinutes = get(.forgottenTimerMinutes, forgottenTimerMinutes)
+        untrackedNudgeMinutes = get(.untrackedNudgeMinutes, untrackedNudgeMinutes)
+        reviewBelowConfidence = get(.reviewBelowConfidence, reviewBelowConfidence)
         teamID = get(.teamID, teamID)
         entryTag = get(.entryTag, entryTag)
         defaultBillable = get(.defaultBillable, defaultBillable)

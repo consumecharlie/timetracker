@@ -67,9 +67,18 @@ struct MatchingTab: View {
 
     var body: some View {
         Form {
-            Section {
-                Toggle("This Mac posts time entries to ClickUp", isOn: $model.config.postsToClickUp)
-                Text("Turn this on for one Mac only: the one that's on most of the day. Every Mac records; this one does the matching for all of them.")
+            Section("Timer") {
+                LabeledContent("Placeholder task", value: model.catalog?.tasks[model.config.placeholderTaskID]?.name ?? model.config.placeholderTaskID)
+                Text("While the timer runs, ClickUp's timer runs on this task. When you stop, the time is sorted onto the right tasks and this entry is replaced.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Stepper("Ask if I've been away \(Int(model.config.timerNudgeMinutes)) min with the timer running",
+                        value: $model.config.timerNudgeMinutes, in: 5...60, step: 5)
+                Stepper("Stop a forgotten timer after \(Int(model.config.forgottenTimerMinutes / 60)) h away",
+                        value: $model.config.forgottenTimerMinutes, in: 60...480, step: 60)
+                Stepper("Suggest starting the timer after \(Int(model.config.untrackedNudgeMinutes)) min of work",
+                        value: $model.config.untrackedNudgeMinutes, in: 5...60, step: 5)
+                Toggle("This Mac handles timers stopped elsewhere", isOn: $model.config.postsToClickUp)
+                Text("Turn this on for one Mac only: the one that's on most of the day. It sorts blocks stopped in ClickUp or on your phone, and stops forgotten timers.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Claude") {
@@ -79,17 +88,13 @@ struct MatchingTab: View {
                 Text("Runs through Claude Code on your Claude plan. Use Test a Day to compare models on a real day.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            Section("Posting") {
-                Toggle("Post confident entries automatically", isOn: $model.config.autoPost)
+            Section("End-of-day review") {
                 VStack(alignment: .leading) {
-                    Slider(value: $model.config.confidenceThreshold, in: 0.5...0.99, step: 0.05) {
-                        Text("Post when at least \(Int((model.config.confidenceThreshold * 100).rounded()))% sure")
+                    Slider(value: $model.config.reviewBelowConfidence, in: 0.5...0.99, step: 0.05) {
+                        Text("Flag entries less than \(Int((model.config.reviewBelowConfidence * 100).rounded()))% sure")
                     }
-                    Text("Anything below this waits for you in the menu bar.").font(.caption).foregroundStyle(.secondary)
-                }
-                .disabled(!model.config.autoPost)
-                Picker("Check for new activity every", selection: $model.config.intervalMinutes) {
-                    ForEach([15, 30, 60, 120], id: \.self) { Text("\($0) minutes").tag($0) }
+                    Text("Every entry is posted when you stop the timer. Flagged ones wait in Review so you can check them at the end of the day.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
             }
             Section("Entries") {

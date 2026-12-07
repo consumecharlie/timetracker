@@ -61,8 +61,22 @@ final class AppModel: ObservableObject {
     @Published var clickUpUser: String?
     @Published var catalogLoading = false
 
+    // Timer: ClickUp's running timer, from any device
+    @Published var timer: TimeEntry?
+    @Published var timerBusy = false
+    @Published var sorting = false
+    @Published var lastSort: SortResult?
+    @Published var timerNotice: String?
+    private var watchedPlaceholderID: String?
+    private var watchedPlaceholderStart: Double = 0
+    private var pollTimer: Timer?
+    private var lastAwayCheck: Double = 0
+    private var nudgedAway = false
+    private var untrackedSince: Double?
+    private var nudgedUntracked = false
+    private var notifications: NotificationHandler?
+
     private var recorder: Recorder!
-    private var matchTimer: Timer?
     private var refreshTimer: Timer?
 
     init() {
@@ -75,7 +89,8 @@ final class AppModel: ObservableObject {
         recorder.start()
         if !Recorder.hasAccessibility { Recorder.requestAccessibility() }
         if config.postsToClickUp { Rules.ensureExists() }
-        scheduleMatching()
+        notifications = NotificationHandler(model: self)
+        startTimerPolling()
         refreshTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.hasAccessibility = Recorder.hasAccessibility }
         }
@@ -133,10 +148,7 @@ final class AppModel: ObservableObject {
     // MARK: settings side effects
 
     private func configChanged(_ old: AppConfig) {
-        if config.postsToClickUp != old.postsToClickUp || config.intervalMinutes != old.intervalMinutes {
-            if config.postsToClickUp { Rules.ensureExists() }
-            scheduleMatching()
-        }
+        if config.postsToClickUp != old.postsToClickUp, config.postsToClickUp { Rules.ensureExists() }
     }
 
     var launchAtLogin: Bool {
@@ -169,7 +181,7 @@ final class AppModel: ObservableObject {
     // MARK: data
 
     func refresh() async {
-        reviewItems = ReviewQueue.all()
+        reviewItems = (Matcher.flaggedRows() + ReviewQueue.all()).sorted { $0.start < $1.start }
         let today = Date.dayString(Date())
         autoEntryIDs = Set(Ledger.rows(day: today).filter { $0.undone != true }.compactMap(\.entryID))
         guard let cu = clickUp() else { return }
@@ -204,16 +216,6 @@ final class AppModel: ObservableObject {
     }
 
     // MARK: matching
-
-    func scheduleMatching() {
-        matchTimer?.invalidate()
-        matchTimer = nil
-        guard config.postsToClickUp else { return }
-        let interval = TimeInterval(max(5, config.intervalMinutes) * 60)
-        matchTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
-            Task { @MainActor in await self?.runMatcher() }
-        }
-    }
 
     /// Process yesterday and today: post confident entries, queue the rest.
     func runMatcher() async {
@@ -253,23 +255,210 @@ final class AppModel: ObservableObject {
         return try await Matcher.processDay(day, cfg: cfg, clickUp: cu, catalog: catalog, model: model, dryRun: true)
     }
 
+    // MARK: timer
+
+    var timerOnPlaceholder: Bool { timer?.taskID == config.placeholderTaskID }
+
+    func startTimerPolling() {
+        pollTimer?.invalidate()
+        pollTimer = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in
+            Task { @MainActor in await self?.pollTimer() }
+        }
+        Task { await pollTimer() }
+    }
+
+    /// Follows ClickUp's timer wherever it's started or stopped, and looks after forgotten timers.
+    func pollTimer() async {
+        checkUntracked()
+        guard let cu = clickUp(), !timerBusy else { return }
+        let current: TimeEntry?
+        do { current = try await cu.currentTimer() } catch { return }
+        timer = current
+        if let cur = current, cur.taskID == config.placeholderTaskID {
+            if watchedPlaceholderID != cur.id {
+                watchedPlaceholderID = cur.id
+                watchedPlaceholderStart = cur.start
+                nudgedAway = false
+            }
+            await checkAway(cur)
+        } else if let id = watchedPlaceholderID {
+            // Stopped somewhere else (ClickUp web, phone, another Mac). The Mac that sorts for the
+            // others picks it up; a Mac whose own Stop button ended it already did.
+            watchedPlaceholderID = nil
+            if config.postsToClickUp {
+                await sortFinished(entryID: id, start: watchedPlaceholderStart, end: nil, forgotten: false)
+            }
+        }
+    }
+
+    func startTimer() async {
+        guard let cu = clickUp() else { lastError = "Add your ClickUp token in Settings › Accounts."; return }
+        timerBusy = true
+        defer { timerBusy = false }
+        do {
+            let started = try await cu.startTimer(taskID: config.placeholderTaskID,
+                                                  description: "TimeTracker block, sorted when the timer stops",
+                                                  billable: false)
+            timer = started
+            watchedPlaceholderID = started?.id
+            watchedPlaceholderStart = started?.start ?? Date().timeIntervalSince1970
+            nudgedAway = false
+            untrackedSince = nil
+            nudgedUntracked = false
+            timerNotice = nil
+        } catch {
+            lastError = "Couldn't start the timer: \(error.localizedDescription)"
+        }
+    }
+
+    func stopTimer() async {
+        guard let cu = clickUp(), let running = timer else { return }
+        timerBusy = true
+        defer { timerBusy = false }
+        do {
+            let stopped = try await cu.stopTimer()
+            timer = nil
+            if running.taskID == config.placeholderTaskID {
+                watchedPlaceholderID = nil
+                Task { await sortFinished(entryID: running.id, start: running.start,
+                                          end: stopped?.end ?? Date().timeIntervalSince1970, forgotten: false) }
+            }
+        } catch {
+            lastError = "Couldn't stop the timer: \(error.localizedDescription)"
+        }
+    }
+
+    /// Sorts a finished block onto the right tasks and replaces the placeholder entry.
+    func sortFinished(entryID: String, start: Double, end: Double?, forgotten: Bool) async {
+        guard let cu = clickUp() else { return }
+        // Only one Mac sorts a block.
+        let claims = Paths.sharedDir.appendingPathComponent("sorting", isDirectory: true)
+        try? FileManager.default.createDirectory(at: claims, withIntermediateDirectories: true)
+        let claim = claims.appendingPathComponent(entryID)
+        if FileManager.default.fileExists(atPath: claim.path) { return }
+        FileManager.default.createFile(atPath: claim.path, contents: Data(config.machineName.utf8))
+
+        sorting = true
+        defer { sorting = false }
+        // Give other Macs a moment to sync the end of the block through iCloud.
+        try? await Task.sleep(nanoseconds: 45_000_000_000)
+        var blockEnd = end ?? Date().timeIntervalSince1970
+        if end == nil {
+            let entries = (try? await cu.timeEntries(start: start - 60, end: Date().timeIntervalSince1970)) ?? []
+            guard let entry = entries.first(where: { $0.id == entryID }) else { return }  // already sorted elsewhere
+            blockEnd = entry.end
+        }
+        await loadCatalog(cu)
+        guard let catalog else { lastError = "Couldn't sort the block: your task list hasn't loaded."; return }
+        do {
+            let result = try await Matcher.sortBlock(start: start, end: blockEnd, placeholderEntryID: entryID, cfg: config,
+                                                     clickUp: cu, catalog: catalog, model: config.model)
+            if result.keptPlaceholder && forgotten {
+                try? await cu.deleteTimeEntry(entryID)  // a forgotten timer with no activity: nothing to log
+            }
+            lastSort = result
+            let flagged = result.flaggedCount
+            if result.keptPlaceholder {
+                notify(forgotten ? "Your timer was left running with no activity; nothing was logged."
+                                 : "No activity was recorded for that block, so it stays on the placeholder task.")
+            } else {
+                notify("Logged \(fmtDuration(result.postedMinutes * 60)) as \(result.posted.count) entr\(result.posted.count == 1 ? "y" : "ies")"
+                       + (flagged > 0 ? ", \(flagged) to check at the end of the day." : "."))
+            }
+        } catch {
+            lastError = "Couldn't sort the block (it's still on the placeholder task): \(error.localizedDescription)"
+        }
+        await refresh()
+    }
+
+    /// Away from every Mac with the timer running: nudge, and after a long time treat it as forgotten.
+    private func checkAway(_ cur: TimeEntry) async {
+        let now = Date().timeIntervalSince1970
+        guard now - lastAwayCheck >= 60 else { return }
+        lastAwayCheck = now
+        var samples: [Sample] = []
+        var day = Calendar.current.startOfDay(for: Date(timeIntervalSince1970: cur.start))
+        while day.timeIntervalSince1970 < now {
+            samples += Activity.loadSamples(root: Paths.sharedDir, day: day).samples
+            day = Calendar.current.date(byAdding: .day, value: 1, to: day)!
+        }
+        let lastActive = max(cur.start, Activity.timeline(samples, config).last?.end ?? cur.start)
+        let away = now - lastActive
+        if away >= config.forgottenTimerMinutes * 60 {
+            guard config.postsToClickUp, let cu = clickUp() else { return }  // one Mac makes the call
+            _ = try? await cu.stopTimer()
+            timer = nil
+            watchedPlaceholderID = nil
+            timerNotice = "Your timer was left running. It was stopped and only time up to \(fmtTime(lastActive)) was logged."
+            await sortFinished(entryID: cur.id, start: cur.start, end: lastActive, forgotten: true)
+        } else if away >= config.timerNudgeMinutes * 60 {
+            if !nudgedAway {
+                nudgedAway = true
+                notifications?.ask("Timer still running", "You've been away for \(Int(away / 60)) minutes. Stop the timer?",
+                                   action: NotificationHandler.stop)
+            }
+        } else {
+            nudgedAway = false
+        }
+    }
+
+    /// Working with no timer running: suggest starting one, once per stretch.
+    private func checkUntracked() {
+        guard timer == nil, !config.isPaused, let s = now, !s.app.isEmpty else {
+            untrackedSince = nil
+            nudgedUntracked = false
+            return
+        }
+        let t = Date().timeIntervalSince1970
+        if s.idle > 300 {
+            untrackedSince = nil
+            nudgedUntracked = false
+        } else if let since = untrackedSince {
+            if !nudgedUntracked && t - since >= config.untrackedNudgeMinutes * 60 {
+                nudgedUntracked = true
+                notifications?.ask("No timer running", "You've been working for \(Int((t - since) / 60)) minutes. Start the timer?",
+                                   action: NotificationHandler.start)
+            }
+        } else if s.idle < 60 {
+            untrackedSince = t
+        }
+    }
+
     // MARK: review & undo
 
+    /// Review: an entry already in ClickUp moves to `task`; an older, unposted one is logged to it.
     func accept(_ item: EntryRow, task: ClickTask? = nil) async {
         guard let cu = clickUp() else { lastError = "Add your ClickUp token in Settings › Accounts."; return }
         let chosen = task ?? catalog?.tasks[item.taskID]
         guard let chosen else { lastError = "Pick a task for this entry first."; return }
         do {
-            try await Matcher.accept(item, task: chosen, cfg: config, clickUp: cu)
+            if item.entryID != nil {
+                try await Matcher.fix(item, task: chosen, cfg: config, clickUp: cu)
+            } else {
+                try await Matcher.accept(item, task: chosen, cfg: config, clickUp: cu)
+            }
         } catch {
             lastError = error.localizedDescription
         }
         await refresh()
     }
 
+    /// Review: a posted entry is right as it is; an older, unposted one isn't logged.
     func dismiss(_ item: EntryRow) {
-        ReviewQueue.remove(item)
+        if item.entryID != nil { Matcher.markReviewed(item) } else { ReviewQueue.remove(item) }
         reviewItems.removeAll { $0.id == item.id }
+    }
+
+    /// Review: this entry wasn't work. Remove it from ClickUp.
+    func deleteReviewed(_ row: EntryRow) async {
+        guard let cu = clickUp(), let id = row.entryID else { return }
+        do {
+            try await cu.deleteTimeEntry(id)
+            var r = row
+            r.undone = true
+            Ledger.append(r)
+        } catch { lastError = error.localizedDescription }
+        await refresh()
     }
 
     func deleteEntry(_ entry: TimeEntry) async {

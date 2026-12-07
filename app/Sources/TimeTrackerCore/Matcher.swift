@@ -22,6 +22,9 @@ public struct EntryRow: Codable, Identifiable, Equatable {
     // Test-a-day only: what you logged by hand for the same time
     public var actualTaskID: String? = nil
     public var actualTaskName: String? = nil
+    // Timer blocks: posted automatically; low-confidence ones are flagged for the end-of-day review
+    public var flagged: Bool? = nil
+    public var blockID: String? = nil
 
     public var minutes: Double { (end - start) / 60 }
     public var matchesActual: Bool? {
@@ -51,6 +54,19 @@ public struct RunResult {
 
 struct MatcherState: Codable {
     var handled: [String: [[Double]]] = [:]
+}
+
+/// What stopping the timer produced.
+public struct SortResult {
+    public var start: Double
+    public var end: Double
+    public var posted: [EntryRow] = []
+    public var personal: [EntryRow] = []
+    public var usage = Usage()
+    /// No activity was recorded for the block, so the placeholder entry was kept as it was.
+    public var keptPlaceholder = false
+    public var flaggedCount: Int { posted.filter { $0.flagged == true }.count }
+    public var postedMinutes: Double { posted.reduce(0) { $0 + $1.minutes } }
 }
 
 public typealias ClassifyFn = (_ segments: [Segment], _ catalog: Catalog, _ rules: String, _ context: String) throws -> ([Block], Usage)
@@ -176,6 +192,107 @@ public enum Matcher {
             }
         }
         return merged
+    }
+
+    /// Sort one timer block: split the recorded activity between `start` and `end` into entries, post them
+    /// all (low-confidence ones flagged for review, unplaceable time kept on the placeholder task), then
+    /// delete the placeholder entry. Time you weren't at any Mac isn't logged. Other entries already in
+    /// ClickUp for that time (a timer you ran on a real task) are left alone and not double-counted.
+    public static func sortBlock(start: Double, end: Double, placeholderEntryID: String?, cfg: AppConfig,
+                                 clickUp cu: ClickUpAPI, catalog: Catalog, model: String,
+                                 now: Double = Date().timeIntervalSince1970,
+                                 classify: ClassifyFn? = nil) async throws -> SortResult {
+        var result = SortResult(start: start, end: end)
+        let blockID = placeholderEntryID ?? "block-\(Int(start))"
+
+        // Every local day the block touches.
+        var samples: [Sample] = []
+        var day = Calendar.current.startOfDay(for: Date(timeIntervalSince1970: start))
+        while day.timeIntervalSince1970 < end {
+            samples += Activity.loadSamples(root: Paths.sharedDir, day: day).samples
+            day = Calendar.current.date(byAdding: .day, value: 1, to: day)!
+        }
+        var segments = Activity.clip(Activity.timeline(samples, cfg), start, end)
+        let others = try await cu.timeEntries(start: start, end: end)
+            .filter { $0.id != placeholderEntryID && $0.taskID != cfg.placeholderTaskID }
+        segments = Activity.subtract(segments, others.map { ($0.start, $0.end) })
+        if segments.isEmpty {
+            result.keptPlaceholder = true
+            return result
+        }
+
+        let rules = (try? String(contentsOf: Paths.rulesFile, encoding: .utf8)) ?? ""
+        let context = others.sorted { $0.start < $1.start }.map {
+            "- \(fmtTime($0.start))–\(fmtTime($0.end)) \($0.taskName)" + ($0.listName.isEmpty ? "" : " [\($0.listName)]")
+        }.joined(separator: "\n")
+        let runs = cfg.splitByApp ? Activity.appRuns(segments, minSeconds: cfg.appSwitchMinSeconds) : nil
+        let classifyFn: ClassifyFn = classify ?? { segs, cat, rules, ctx in
+            try Classifier.classify(segs, catalog: cat, rules: rules, context: ctx, cfg: cfg, model: model, runs: runs)
+        }
+        var (blocks, usage) = try classifyFn(segments, catalog, rules, context)
+        if let runs { blocks = blocksForRuns(runs, blocks, segments, cfg) }
+        result.usage = usage
+
+        for p in split(blocks, segments, cfg) {
+            let b = p.block
+            var task = catalog.tasks[b.taskID]
+            var row = EntryRow(day: Date.dayString(Date(timeIntervalSince1970: p.start)), start: p.start, end: p.end,
+                               kind: b.kind, taskID: b.taskID, taskName: task?.name ?? "", location: task?.location ?? "",
+                               confidence: b.confidence, description: b.description, reason: b.reason,
+                               apps: Array(Set(segments[b.first...b.last].map(\.app).filter { !$0.isEmpty })).sorted())
+            row.blockID = blockID
+            if b.kind == "non_work" {
+                result.personal.append(row)
+                continue
+            }
+            if b.kind != "task" || task == nil {
+                // Couldn't place it: keep the time on the placeholder task and ask at the end of the day.
+                task = ClickTask(id: cfg.placeholderTaskID, name: "Unsorted", billable: false)
+                row.taskID = cfg.placeholderTaskID
+                row.taskName = ""
+                row.kind = "unclear"
+            }
+            row.flagged = row.kind != "task" || b.confidence < cfg.reviewBelowConfidence
+            row.entryID = try await cu.createTimeEntry(taskID: task!.id, start: p.start, duration: p.end - p.start,
+                                                       description: b.description,
+                                                       billable: task!.billable ?? cfg.defaultBillable, tag: cfg.entryTag)
+            row.postedAt = now
+            Ledger.append(row)
+            result.posted.append(row)
+        }
+        if let placeholderEntryID { try await cu.deleteTimeEntry(placeholderEntryID) }
+        UsageLog.append(RunResult(day: Date.dayString(Date(timeIntervalSince1970: start)), model: model,
+                                  segments: segments.count, posted: result.posted, usage: usage), at: now)
+        return result
+    }
+
+    /// Fix an entry from the end-of-day review: move it to the right task in ClickUp and learn from it.
+    public static func fix(_ row: EntryRow, task: ClickTask, cfg: AppConfig, clickUp cu: ClickUpAPI) async throws {
+        guard let id = row.entryID else { return }
+        try await cu.updateTimeEntry(id, taskID: task.id, billable: task.billable ?? cfg.defaultBillable)
+        var r = row
+        r.taskID = task.id
+        r.taskName = task.name
+        r.location = task.location
+        r.kind = "task"
+        r.reviewed = true
+        Ledger.append(r)
+        if task.id != row.taskID { Rules.addCorrection(row, chosen: task) }
+    }
+
+    public static func markReviewed(_ row: EntryRow) {
+        var r = row
+        r.reviewed = true
+        Ledger.append(r)
+    }
+
+    /// Posted entries waiting for a look: flagged, not yet reviewed or deleted, from the last few days.
+    public static func flaggedRows(days: Int = 3) -> [EntryRow] {
+        (0..<days).flatMap { offset in
+            Ledger.rows(day: Date.dayString(Date(timeIntervalSince1970: Date().timeIntervalSince1970 - Double(offset) * 86400)))
+        }
+        .filter { $0.flagged == true && $0.reviewed != true && $0.undone != true && ($0.entryID ?? "") != "" }
+        .sorted { $0.start < $1.start }
     }
 
     struct Piece { var block: Block; var start: Double; var end: Double }

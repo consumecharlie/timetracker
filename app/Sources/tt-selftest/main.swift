@@ -99,11 +99,14 @@ check(searchCat.search("preproduction ngtl").first?.id == "pp", "search ignores 
 final class FakeClickUp: ClickUpAPI {
     var existing: [TimeEntry] = []
     var created: [(String, Double, Double)] = []
+    var deleted: [String] = []
+    var updated: [(String, String)] = []
+    func updateTimeEntry(_ id: String, taskID: String, billable: Bool) async throws { updated.append((id, taskID)) }
     func timeEntries(start: Double, end: Double) async throws -> [TimeEntry] { existing }
     func createTimeEntry(taskID: String, start: Double, duration: Double, description: String, billable: Bool, tag: String?) async throws -> String {
         created.append((taskID, start, duration)); return "\(created.count)"
     }
-    func deleteTimeEntry(_ id: String) async throws {}
+    func deleteTimeEntry(_ id: String) async throws { deleted.append(id) }
 }
 
 let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("tt-selftest-\(UUID().uuidString)")
@@ -151,6 +154,27 @@ Task {
         let again = try await Matcher.processDay(day, cfg: cfg, clickUp: cu, catalog: tasks, model: "opus", dryRun: false,
                                                  now: t0 + 9000, classify: { _, _, _, _ in fatalError("classified twice") })
         check(again.segments == 0 && cu.created.count == 1, "no duplicates on the next run")
+
+        // Stopping the timer: the block is split and posted, unsure entries flagged, a real-task timer
+        // inside the block left alone, the placeholder entry replaced.
+        var timerCfg = cfg
+        timerCfg.splitByApp = false
+        let tcu = FakeClickUp()
+        tcu.existing = [TimeEntry(id: "ph", taskID: timerCfg.placeholderTaskID, taskName: "Sorting", start: t0, end: t0 + 3000),
+                        TimeEntry(id: "mtg", taskID: "mt", taskName: "Client Meetings", start: t0 + 1200, end: t0 + 1500)]
+        let sort = try await Matcher.sortBlock(start: t0, end: t0 + 3000, placeholderEntryID: "ph", cfg: timerCfg, clickUp: tcu,
+                                               catalog: tasks, model: "opus", now: t0 + 3100, classify: fake)
+        let postedTime = sort.posted.reduce(0) { $0 + ($1.end - $1.start) }
+        check(sort.posted.count >= 2 && tcu.deleted == ["ph"], "stopping posts the block and replaces the placeholder")
+        check(postedTime <= 2700 + 60, "a timer you ran on a real task inside the block isn't double-counted")
+        check(sort.posted.contains { $0.taskID == "ed" && $0.flagged == true } && sort.posted.contains { $0.taskID == "mc" && $0.flagged == false },
+              "unsure entries are posted and flagged for review; sure ones aren't")
+        check(Matcher.flaggedRows().contains { $0.taskID == "ed" }, "flagged entries show up for the end-of-day review")
+
+        // An empty block keeps the placeholder (nothing is lost)
+        let empty = try await Matcher.sortBlock(start: t0 + 86400 * 3, end: t0 + 86400 * 3 + 600, placeholderEntryID: "ph2",
+                                                cfg: timerCfg, clickUp: tcu, catalog: tasks, model: "opus", classify: fake)
+        check(empty.keptPlaceholder && !tcu.deleted.contains("ph2"), "a block with no activity stays on the placeholder")
     } catch {
         check(false, "end to end threw \(error)")
     }

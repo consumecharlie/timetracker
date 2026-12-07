@@ -21,9 +21,10 @@ struct TimeTrackerApp: App {
         .windowResizability(.contentMinSize)
         .commands {
             CommandGroup(after: .newItem) {
-                Button("Sync Now") { Task { await model.runMatcher() } }
-                    .keyboardShortcut("r")
-                    .disabled(!model.config.postsToClickUp || model.running)
+                Button(model.timer == nil ? "Start Timer" : "Stop Timer") {
+                    Task { if model.timer == nil { await model.startTimer() } else { await model.stopTimer() } }
+                }
+                .keyboardShortcut("t", modifiers: [.command, .shift])
             }
         }
 
