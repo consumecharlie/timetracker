@@ -77,6 +77,24 @@ struct Pill: View {
     }
 }
 
+/// ClickUp-style billable mark: a green $ when billable, greyed out when not. Click to switch.
+struct BillableToggle: View {
+    let billable: Bool?
+    var action: (() -> Void)? = nil
+
+    var body: some View {
+        let icon = Image(systemName: "dollarsign.circle.fill")
+            .font(.title3)
+            .foregroundStyle(billable == true ? Color.brandGreen : Color.secondary.opacity(0.35))
+            .help(billable == nil ? "Billable unknown" : billable! ? "Billable (click to make non-billable)" : "Not billable (click to make billable)")
+        if let action {
+            Button(action: action) { icon }.buttonStyle(.plain)
+        } else {
+            icon
+        }
+    }
+}
+
 /// Confidence as a small colored meter.
 struct ConfidenceBadge: View {
     let value: Double

@@ -223,6 +223,10 @@ struct TodayView: View {
             .width(min: 220, ideal: 380)
             TableColumn("Duration") { e in Text(e.running ? "Running" : fmtDuration(e.duration)).monospacedDigit() }
                 .width(min: 70, ideal: 80)
+            TableColumn("$") { e in
+                BillableToggle(billable: e.billable) { Task { await model.toggleBillable(entryID: e.id, to: !e.billable) } }
+            }
+            .width(28)
             TableColumn("Logged by") { e in
                 let auto = model.autoEntryIDs.contains(e.id) || e.isAuto
                 Pill(text: auto ? "TimeTracker" : "You", tint: auto ? .brandGreen : nil)
@@ -290,6 +294,15 @@ struct ReviewView: View {
             .width(min: 220, ideal: 380)
             TableColumn("Suggested") { r in Text(r.taskName.isEmpty ? "No suggestion" : r.taskName).foregroundStyle(r.taskName.isEmpty ? .secondary : .primary) }
                 .width(min: 140, ideal: 200)
+            TableColumn("$") { r in
+                let b = model.billable(for: r)
+                if let id = r.entryID {
+                    BillableToggle(billable: b) { Task { await model.toggleBillable(entryID: id, to: !(b ?? false)) } }
+                } else {
+                    BillableToggle(billable: b)  // not in ClickUp yet: follows the task you pick
+                }
+            }
+            .width(28)
             TableColumn("Sure") { r in ConfidenceBadge(value: r.confidence) }.width(min: 60, ideal: 70)
         }
         .onAppear { if model.reviewSelected == nil { model.reviewSelected = model.reviewItems.first?.id } }

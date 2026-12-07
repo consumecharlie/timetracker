@@ -160,6 +160,11 @@ public final class ClickUp: ClickUpAPI {
         try await request("PUT", "team/\(team)/time_entries/\(id)", body: ["tid": taskID, "billable": billable])
     }
 
+    public func setBillable(_ id: String, _ billable: Bool) async throws {
+        let team = try await resolveTeamID()
+        try await request("PUT", "team/\(team)/time_entries/\(id)", body: ["billable": billable])
+    }
+
     // MARK: the running timer
 
     /// The timer running right now for you in ClickUp, from any device, or nil.

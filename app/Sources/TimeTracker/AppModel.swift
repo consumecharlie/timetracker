@@ -72,6 +72,7 @@ final class AppModel: ObservableObject {
     @Published var sorting = false
     @Published var lastSort: SortResult?
     @Published var timerNotice: String?
+    @Published var billableOverrides: [String: Bool] = [:]
     private var watchedPlaceholderID: String?
     private var watchedPlaceholderStart: Double = 0
     private var pollTimer: Timer?
@@ -480,6 +481,23 @@ final class AppModel: ObservableObject {
     func dismiss(_ item: EntryRow) {
         if item.entryID != nil { Matcher.markReviewed(item) } else { ReviewQueue.remove(item) }
         reviewItems.removeAll { $0.id == item.id }
+    }
+
+    /// Flip an entry between billable and non-billable in ClickUp.
+    func toggleBillable(entryID: String, to billable: Bool) async {
+        guard let cu = clickUp() else { return }
+        do {
+            try await cu.setBillable(entryID, billable)
+            billableOverrides[entryID] = billable
+        } catch { lastError = "Couldn't change billable: \(error.localizedDescription)" }
+        await refresh()
+    }
+
+    /// Billable for a review row: what you set here, else the task's billable setting.
+    func billable(for row: EntryRow) -> Bool? {
+        if let id = row.entryID, let b = billableOverrides[id] { return b }
+        if let id = row.entryID, let e = todayEntries.first(where: { $0.id == id }) { return e.billable }
+        return catalog?.tasks[row.taskID]?.billable
     }
 
     /// Review: this entry wasn't work. Remove it from ClickUp.
