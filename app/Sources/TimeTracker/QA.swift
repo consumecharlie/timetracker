@@ -24,7 +24,7 @@ enum QA {
                 if page == "settings" { openSettings?(); return }
                 if let s = AppSection(rawValue: page) { model.section = s }
                 model.showInspector = true
-                if let openMain { openMain() } else { NSApp.windows.first { $0.title != "" && $0.frame.width > 600 }?.makeKeyAndOrderFront(nil) }
+                (NSApp.delegate as? AppDelegate)?.showMainWindow()
                 NSApp.activate(ignoringOtherApps: true)
                 // Select the first row so the inspector has something to show.
                 switch model.section {

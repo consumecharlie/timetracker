@@ -28,6 +28,8 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
 /// Everything the menu bar panel and windows show, and the actions behind their buttons.
 @MainActor
 final class AppModel: ObservableObject {
+    /// The one model, for the app delegate when no window has been opened yet.
+    static weak var shared: AppModel?
     /// The sidebar's selection, bound straight to the sidebar list (the standard pattern; a computed
     /// binding here made the list push stale selections back).
     @Published var sidebarSelection: AppSection? = .today
@@ -81,6 +83,7 @@ final class AppModel: ObservableObject {
 
     init() {
         config = ConfigStore.load()
+        defer { AppModel.shared = self }
         testModel = config.model
         recorder = Recorder(config: { [weak self] in self?.config ?? AppConfig() })
         recorder.onSample = { [weak self] s in
