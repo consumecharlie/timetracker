@@ -83,7 +83,6 @@ final class AppModel: ObservableObject {
 
     init() {
         config = ConfigStore.load()
-        defer { AppModel.shared = self }
         testModel = config.model
         recorder = Recorder(config: { [weak self] in self?.config ?? AppConfig() })
         recorder.onSample = { [weak self] s in
@@ -100,6 +99,7 @@ final class AppModel: ObservableObject {
         }
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { _, _ in }
         Task { await refresh() }
+        AppModel.shared = self
     }
 
     // MARK: windows
