@@ -64,7 +64,10 @@ final class AppModel: ObservableObject {
     @Published var catalogLoading = false
 
     // Timer: ClickUp's running timer, from any device
-    @Published var timer: TimeEntry?
+    @Published var timer: TimeEntry? { didSet { updateElapsed() } }
+    /// "1:23:45" for the menu bar, updated every second while a timer runs.
+    @Published var timerElapsed = ""
+    private var elapsedTicker: Timer?
     @Published var timerBusy = false
     @Published var sorting = false
     @Published var lastSort: SortResult?
@@ -265,6 +268,29 @@ final class AppModel: ObservableObject {
     // MARK: timer
 
     var timerOnPlaceholder: Bool { timer?.taskID == config.placeholderTaskID }
+
+    private func updateElapsed() {
+        guard let t = timer else {
+            elapsedTicker?.invalidate()
+            elapsedTicker = nil
+            timerElapsed = ""
+            return
+        }
+        func tick() {
+            let secs = max(0, Int(Date().timeIntervalSince1970 - t.start))
+            timerElapsed = String(format: "%d:%02d:%02d", secs / 3600, (secs % 3600) / 60, secs % 60)
+        }
+        tick()
+        if elapsedTicker == nil {
+            elapsedTicker = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self, let t = self.timer else { return }
+                    let secs = max(0, Int(Date().timeIntervalSince1970 - t.start))
+                    self.timerElapsed = String(format: "%d:%02d:%02d", secs / 3600, (secs % 3600) / 60, secs % 60)
+                }
+            }
+        }
+    }
 
     func startTimerPolling() {
         pollTimer?.invalidate()

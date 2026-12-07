@@ -111,8 +111,9 @@ struct MenuBarLabel: View {
                 QA.openMain = { openWindow(id: "main") }
                 QA.openSettings = { openSettings(); NSApp.activate(ignoringOtherApps: true) }
             }
-        if let t = model.timer {
-            Text(Date(timeIntervalSince1970: t.start), style: .timer).monospacedDigit()
+        if model.timer != nil {
+            // Plain text the model updates each second: a live .timer Text made the menu bar item disappear.
+            Text(model.timerElapsed).monospacedDigit()
         }
     }
 }
