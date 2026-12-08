@@ -36,7 +36,7 @@ public enum Granola {
         }
         if let a = v as? [Any] { return a.isEmpty ? [] : [shape(a[0], depth: depth + 1), "(\(a.count) items)"] }
         if v is String { return "string" }
-        if v is NSNumber { return (v as? Bool) != nil && "\(type(of: v))".contains("Bool") ? "bool" : "number" }
+        if let n = v as? NSNumber { return CFGetTypeID(n) == CFBooleanGetTypeID() ? "bool" : "number" }
         if v is NSNull { return "null" }
         return "\(type(of: v))"
     }
