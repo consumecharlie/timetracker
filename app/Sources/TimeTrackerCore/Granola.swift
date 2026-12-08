@@ -45,7 +45,14 @@ public enum Granola {
     public static func testConnection(key: String) async throws -> (count: Int, shapeFile: URL) {
         let since = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-7 * 86400))
         let json = try await get("notes", query: [URLQueryItem(name: "created_after", value: since)], key: key)
-        let shaped = shape(json)
+        var shaped: [String: Any] = ["list": shape(json)]
+        // One meeting's full record too (attendees, calendar event, transcript timing may only be here).
+        if let d = json as? [String: Any], let notes = d["notes"] as? [[String: Any]], let id = notes.first?["id"] as? String {
+            if let detail = try? await get("notes/\(id)", query: [], key: key) { shaped["note"] = shape(detail) }
+            if let withTranscript = try? await get("notes/\(id)", query: [URLQueryItem(name: "include", value: "transcript")], key: key) {
+                shaped["noteWithTranscript"] = shape(withTranscript)
+            }
+        }
         let file = Paths.localDir.appendingPathComponent("granola-shape.json")
         let data = try JSONSerialization.data(withJSONObject: shaped, options: [.prettyPrinted, .sortedKeys])
         try FileManager.default.createDirectory(at: Paths.localDir, withIntermediateDirectories: true)
