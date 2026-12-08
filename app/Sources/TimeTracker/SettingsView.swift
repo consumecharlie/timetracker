@@ -83,33 +83,6 @@ struct MatchingTab: View {
                 Text("Turn this on for one Mac only: the one that's on most of the day. It sorts blocks stopped in ClickUp or on your phone, and stops forgotten timers.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            Section("Granola") {
-                HStack {
-                    Image(systemName: Keychain.get(Granola.keychainService) != nil ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(Keychain.get(Granola.keychainService) != nil ? .green : .secondary)
-                    Text(Keychain.get(Granola.keychainService) != nil ? "Personal API key saved" : "Not connected")
-                    Spacer()
-                    Button("Test") {
-                        Task {
-                            guard let key = Keychain.get(Granola.keychainService) else { return }
-                            do {
-                                let r = try await Granola.testConnection(key: key)
-                                s.granolaResult = "Connected: \(r.count) meetings in the last week."
-                            } catch { s.granolaResult = "Didn't work: \(error.localizedDescription)" }
-                        }
-                    }
-                    .disabled(Keychain.get(Granola.keychainService) == nil)
-                }
-                SecureField("Personal API key (starts with grn_)", text: $s.granolaKey)
-                HStack {
-                    Text("Granola › Settings › API › Personal API keys. Used to name meetings and get their exact times.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Save") { Keychain.set(Granola.keychainService, s.granolaKey); s.granolaKey = ""; s.granolaResult = "" }
-                        .disabled(s.granolaKey.isEmpty)
-                }
-                if !s.granolaResult.isEmpty { Text(s.granolaResult).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
-            }
             Section("Claude") {
                 Picker("Model", selection: $model.config.model) {
                     ForEach(models, id: \.0) { Text($0.1).tag($0.0) }
@@ -190,6 +163,33 @@ struct AccountsTab: View {
                 if let c = model.catalog {
                     Text("\(c.tasks.count) tasks available to match against.").font(.caption).foregroundStyle(.secondary)
                 }
+            }
+            Section("Granola") {
+                HStack {
+                    Image(systemName: Keychain.get(Granola.keychainService) != nil ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(Keychain.get(Granola.keychainService) != nil ? .green : .secondary)
+                    Text(Keychain.get(Granola.keychainService) != nil ? "Personal API key saved" : "Not connected")
+                    Spacer()
+                    Button("Test") {
+                        Task {
+                            guard let key = Keychain.get(Granola.keychainService) else { return }
+                            do {
+                                let r = try await Granola.testConnection(key: key)
+                                s.granolaResult = "Connected: \(r.count) meetings in the last week."
+                            } catch { s.granolaResult = "Didn't work: \(error.localizedDescription)" }
+                        }
+                    }
+                    .disabled(Keychain.get(Granola.keychainService) == nil)
+                }
+                SecureField("Personal API key (starts with grn_)", text: $s.granolaKey)
+                HStack {
+                    Text("Granola › Settings › API › Personal API keys. Used to name meetings and get their exact times.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Save") { Keychain.set(Granola.keychainService, s.granolaKey); s.granolaKey = ""; s.granolaResult = "" }
+                        .disabled(s.granolaKey.isEmpty)
+                }
+                if !s.granolaResult.isEmpty { Text(s.granolaResult).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
             }
             Section("Claude") {
                 if let path = model.claudePath {
