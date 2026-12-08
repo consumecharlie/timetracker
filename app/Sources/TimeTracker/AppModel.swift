@@ -326,7 +326,10 @@ final class AppModel: ObservableObject {
         guard let catalog else { throw ClickUpError(message: "Couldn't load your ClickUp tasks.") }
         var cfg = config
         cfg.autoPost = true
-        return try await Matcher.processDay(day, cfg: cfg, clickUp: cu, catalog: catalog, model: model, dryRun: true)
+        let (dayStart, dayEnd) = Activity.dayBounds(day)
+        let meetings = await granolaMeetings(start: dayStart, end: dayEnd)
+        return try await Matcher.processDay(day, cfg: cfg, clickUp: cu, catalog: catalog, model: model, dryRun: true,
+                                            meetings: meetings)
     }
 
     // MARK: timer
@@ -425,6 +428,13 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Your Granola meetings in a time window, if a Granola key is saved. Failures don't stop a sort.
+    func granolaMeetings(start: Double, end: Double) async -> [Granola.Meeting] {
+        guard let key = Keychain.get(Granola.keychainService) else { return [] }
+        do { return try await Granola.meetings(start: start, end: end, key: key) }
+        catch { lastError = "Couldn't read Granola meetings: \(error.localizedDescription)"; return [] }
+    }
+
     /// Sorts a finished block onto the right tasks and replaces the placeholder entry.
     func sortFinished(entryID: String, start: Double, end: Double?, forgotten: Bool) async {
         guard let cu = clickUp() else { return }
@@ -448,8 +458,9 @@ final class AppModel: ObservableObject {
         await loadCatalog(cu)
         guard let catalog else { lastError = "Couldn't sort the block: your task list hasn't loaded."; return }
         do {
+            let meetings = await granolaMeetings(start: start, end: blockEnd)
             let result = try await Matcher.sortBlock(start: start, end: blockEnd, placeholderEntryID: entryID, cfg: config,
-                                                     clickUp: cu, catalog: catalog, model: config.model)
+                                                     clickUp: cu, catalog: catalog, model: config.model, meetings: meetings)
             if result.keptPlaceholder && forgotten {
                 try? await cu.deleteTimeEntry(entryID)  // a forgotten timer with no activity: nothing to log
             }

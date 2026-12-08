@@ -66,6 +66,15 @@ let callSegs = Activity.timeline(callRows + busy("laptop", 10, 12, "Mail", "Inbo
 check(total(callSegs) >= 29.5 * 60 && callSegs.allSatisfy { $0.app == "Zoom" },
       "a call counts for its whole length, even muted and behind other windows")
 
+// A recorded Granola meeting replaces what else was on screen and counts in full
+let mtgSegs = Activity.overlayMeetings(Activity.timeline(busy("a", 0, 10, "Slack", "dm") + idleAfter("a", 10, 40, "Chrome"), cfg),
+    [Granola.Meeting(id: "m1", title: "Coupa <> Consume Introduction", start: t0 + 300, end: t0 + 1980,
+                     attendees: ["Hannah Cho (coupa.com)"], organiser: "")], start: t0, end: t0 + 3600)
+let mtgTime = mtgSegs.filter { $0.app == "Meeting (Granola)" }.reduce(0) { $0 + $1.duration }
+check(abs(mtgTime - 1680) < 1 && mtgSegs.filter { $0.app == "Slack" }.allSatisfy { $0.end <= t0 + 300 }
+      && Activity.describe(mtgSegs).contains("Coupa <> Consume Introduction — with Hannah Cho (coupa.com)"),
+      "a Granola meeting gets its real length, its name and its people")
+
 // Subtract existing entries
 let sub = Activity.subtract([Segment(start: 0, end: 600, machine: "m", app: "a", bundle: "b", title: "t", url: "")], [(100, 200), (500, 700)])
 check(sub.map { [$0.start, $0.end] } == [[0, 100], [200, 500]], "subtract removes covered time")

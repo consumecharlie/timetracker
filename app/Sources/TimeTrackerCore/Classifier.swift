@@ -42,6 +42,12 @@ public enum Classifier {
     Each segment also has an input level (keys, clicks and scrolls per minute; counts only). \
     Use it to tell what Michael was doing in an app, not just which app.
 
+    Segments whose app is "Meeting (Granola)" are meetings Michael recorded in Granola: the title is the \
+    calendar event's name and the people in it with their email domains, and the times are when he was \
+    actually in it. Treat each as one meeting entry. People from consume-media.com only means an internal \
+    meeting; any other domain points at that client or prospect: use that project's meeting or client \
+    communication task when one exists, otherwise Client Meetings.
+
     Segments whose app is a call (Zoom, Google Meet, Microsoft Teams, Slack huddle, FaceTime) are \
     meetings Michael was in, even if other windows were in front; the title is the call window's title \
     when there is one. A call is managing: use the meeting tasks (Client Meetings or a project's client \

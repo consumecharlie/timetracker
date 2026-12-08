@@ -25,6 +25,81 @@ public enum Granola {
         return try JSONSerialization.jsonObject(with: data)
     }
 
+    /// A meeting you recorded in Granola, with the times you were actually in it.
+    public struct Meeting {
+        public var id: String
+        public var title: String
+        public var start: Double
+        public var end: Double
+        public var attendees: [String]   // "Name (domain)"
+        public var organiser: String
+
+        public init(id: String, title: String, start: Double, end: Double, attendees: [String], organiser: String) {
+            self.id = id; self.title = title; self.start = start; self.end = end
+            self.attendees = attendees; self.organiser = organiser
+        }
+
+        /// How it appears in the activity Claude reads.
+        public var label: String {
+            var out = title
+            if !attendees.isEmpty {
+                out += " — with " + attendees.prefix(8).joined(separator: ", ") + (attendees.count > 8 ? " +\(attendees.count - 8) more" : "")
+            }
+            return out
+        }
+    }
+
+    static func date(_ any: Any?) -> Double? {
+        guard let s = any as? String else { return nil }
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = f.date(from: s) { return d.timeIntervalSince1970 }
+        f.formatOptions = [.withInternetDateTime]
+        return f.date(from: s)?.timeIntervalSince1970
+    }
+
+    /// Meetings you recorded that overlap [start, end]. Times come from the first and last transcript
+    /// lines (when you were really there, overruns included), else from the calendar event.
+    /// Only titles, times and attendees are used; transcript text is never kept.
+    public static func meetings(start: Double, end: Double, key: String) async throws -> [Meeting] {
+        let since = ISO8601DateFormatter().string(from: Date(timeIntervalSince1970: start - 6 * 3600))
+        var ids: [String] = []
+        var cursor: String? = nil
+        for _ in 0..<10 {
+            var q = [URLQueryItem(name: "created_after", value: since)]
+            if let cursor { q.append(URLQueryItem(name: "cursor", value: cursor)) }
+            guard let page = try await get("notes", query: q, key: key) as? [String: Any] else { break }
+            for n in page["notes"] as? [[String: Any]] ?? [] {
+                guard let id = n["id"] as? String, (n["deleted_at"] == nil || n["deleted_at"] is NSNull) else { continue }
+                if let created = date(n["created_at"]), created > end { continue }
+                ids.append(id)
+            }
+            cursor = page["cursor"] as? String
+            if (page["hasMore"] as? Bool) != true || cursor == nil { break }
+        }
+
+        var out: [Meeting] = []
+        for id in ids {
+            guard let n = try? await get("notes/\(id)", query: [URLQueryItem(name: "include", value: "transcript")], key: key)
+                    as? [String: Any] else { continue }
+            let event = n["calendar_event"] as? [String: Any] ?? [:]
+            let lines = n["transcript"] as? [[String: Any]] ?? []
+            let mStart = lines.compactMap { date($0["start_time"]) }.min() ?? date(event["scheduled_start_time"]) ?? date(n["created_at"])
+            let mEnd = lines.compactMap { date($0["end_time"]) }.max() ?? date(event["scheduled_end_time"])
+            guard let mStart, let mEnd, mEnd > mStart, mEnd > start, mStart < end else { continue }
+            let people = (n["attendees"] as? [[String: Any]] ?? []).map { a -> String in
+                let name = a["name"] as? String ?? ""
+                let email = a["email"] as? String ?? ""
+                let domain = email.split(separator: "@").last.map(String.init) ?? ""
+                return name.isEmpty ? email : (domain.isEmpty ? name : "\(name) (\(domain))")
+            }
+            let title = (event["event_title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? (n["title"] as? String ?? "Meeting")
+            out.append(Meeting(id: id, title: title, start: mStart, end: mEnd, attendees: people,
+                               organiser: event["organiser"] as? String ?? ""))
+        }
+        return out.sorted { $0.start < $1.start }
+    }
+
     /// The structure of a value with every string, number and date replaced by its type, so it can be
     /// inspected without exposing any meeting content.
     public static func shape(_ v: Any, depth: Int = 0) -> Any {

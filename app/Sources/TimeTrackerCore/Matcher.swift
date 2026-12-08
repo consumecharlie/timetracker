@@ -75,7 +75,8 @@ public enum Matcher {
     /// Process one day: find new attended time, ask Claude, post confident entries, queue the rest.
     /// With `dryRun`, nothing is posted or remembered, and every row is compared to your own entries.
     public static func processDay(_ day: Date, cfg: AppConfig, clickUp cu: ClickUpAPI, catalog: Catalog,
-                                  model: String, dryRun: Bool, now: Double = Date().timeIntervalSince1970,
+                                  model: String, dryRun: Bool, meetings: [Granola.Meeting] = [],
+                                  now: Double = Date().timeIntervalSince1970,
                                   classify: ClassifyFn? = nil) async throws -> RunResult {
         let dayKey = Date.dayString(day)
         var result = RunResult(day: dayKey, model: model)
@@ -85,7 +86,8 @@ public enum Matcher {
         if loaded.samples.isEmpty { return result }
 
         let cutoff = min(dayEnd, Activity.syncCutoff(loaded.samples, now: now, cfg))
-        var segments = Activity.clip(Activity.timeline(loaded.samples, cfg), dayStart, cutoff)
+        var segments = Activity.overlayMeetings(Activity.clip(Activity.timeline(loaded.samples, cfg), dayStart, cutoff),
+                                                meetings, start: dayStart, end: cutoff)
         let existing = try await cu.timeEntries(start: dayStart, end: dayEnd)
         var state = Files.readJSON(MatcherState.self, from: Paths.stateFile) ?? MatcherState()
         if !dryRun {
@@ -200,6 +202,7 @@ public enum Matcher {
     /// ClickUp for that time (a timer you ran on a real task) are left alone and not double-counted.
     public static func sortBlock(start: Double, end: Double, placeholderEntryID: String?, cfg: AppConfig,
                                  clickUp cu: ClickUpAPI, catalog: Catalog, model: String,
+                                 meetings: [Granola.Meeting] = [],
                                  now: Double = Date().timeIntervalSince1970,
                                  classify: ClassifyFn? = nil) async throws -> SortResult {
         var result = SortResult(start: start, end: end)
@@ -212,7 +215,8 @@ public enum Matcher {
             samples += Activity.loadSamples(root: Paths.sharedDir, day: day).samples
             day = Calendar.current.date(byAdding: .day, value: 1, to: day)!
         }
-        var segments = Activity.clip(Activity.timeline(samples, cfg), start, end)
+        var segments = Activity.overlayMeetings(Activity.clip(Activity.timeline(samples, cfg), start, end),
+                                                meetings, start: start, end: end)
         let others = try await cu.timeEntries(start: start, end: end)
             .filter { $0.id != placeholderEntryID && $0.taskID != cfg.placeholderTaskID }
         segments = Activity.subtract(segments, others.map { ($0.start, $0.end) })

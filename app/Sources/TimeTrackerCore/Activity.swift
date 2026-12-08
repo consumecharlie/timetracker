@@ -266,6 +266,20 @@ public enum Activity {
         return out
     }
 
+    /// Recorded meetings replace whatever else the timeline showed for that time (including a call
+    /// detected from the microphone), and count in full whether or not you were typing.
+    public static func overlayMeetings(_ segments: [Segment], _ meetings: [Granola.Meeting], start: Double, end: Double) -> [Segment] {
+        guard !meetings.isEmpty else { return segments }
+        var out = subtract(segments, meetings.map { ($0.start, $0.end) })
+        for m in meetings {
+            let s = max(m.start, start), e = min(m.end, end)
+            guard e - s >= slot else { continue }
+            out.append(Segment(start: s, end: e, machine: "granola", app: "Meeting (Granola)",
+                               bundle: "granola:\(m.id)", title: m.label, url: ""))
+        }
+        return out.sorted { $0.start < $1.start }
+    }
+
     public static func clip(_ segments: [Segment], _ start: Double, _ end: Double) -> [Segment] {
         segments.compactMap {
             let s = max($0.start, start), e = min($0.end, end)
