@@ -79,6 +79,10 @@ struct PanelView: View {
             if sort.keptPlaceholder {
                 Text("No activity was recorded, so the time stayed on the placeholder task.")
                     .font(.callout).foregroundStyle(.secondary)
+            } else if sort.posted.isEmpty {
+                Text(sort.end - sort.start < 60 ? "Under a minute, so nothing was logged."
+                                                : "Nothing in this block needed an entry (only short or personal activity).")
+                    .font(.callout).foregroundStyle(.secondary)
             }
             ForEach(sort.posted.prefix(6)) { row in
                 HStack(spacing: 8) {
@@ -168,7 +172,10 @@ struct PanelView: View {
     func notice_(_ text: String, color: Color = .secondary) -> some View {
         Label(text, systemImage: color == .orange ? "exclamationmark.triangle.fill" : "info.circle.fill")
             .font(.caption).foregroundStyle(color)
-            .lineLimit(3)
+            .lineLimit(4)
+            .fixedSize(horizontal: false, vertical: true)
+            .help(text)
+            .textSelection(.enabled)
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .glassCard(cornerRadius: 12)

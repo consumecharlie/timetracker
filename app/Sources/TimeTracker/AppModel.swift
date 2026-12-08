@@ -57,7 +57,18 @@ final class AppModel: ObservableObject {
     @Published var catalog: Catalog?
     @Published var lastRun: Date?
     @Published var lastRunSummary = ""
-    @Published var lastError: String?
+    @Published var lastError: String? {
+        didSet {
+            guard let e = lastError else { return }
+            // Cancelled work (a closed window ending its task) isn't an error worth showing.
+            if e.contains("CancellationError") || e.contains("cancelled") || e.contains("canceled") {
+                lastError = nil
+                return
+            }
+            Files.appendLine(["at": Date().timeIntervalSince1970, "error": e],
+                             to: Paths.localDir.appendingPathComponent("errors.jsonl"))
+        }
+    }
     @Published var running = false
     @Published var hasAccessibility = Recorder.hasAccessibility
     @Published var clickUpUser: String?
@@ -249,7 +260,10 @@ final class AppModel: ObservableObject {
             let (start, end) = Activity.dayBounds(Date())
             todayEntries = try await cu.timeEntries(start: start, end: end).sorted { $0.start > $1.start }
             if config.teamID.isEmpty { config.teamID = cu.teamID }
-            if catalog == nil || catalog?.isStale == true { await loadCatalog(cu) }
+            if catalog == nil || catalog?.isStale == true {
+                // Its own task: closing the panel or window mustn't cancel a refresh halfway.
+                Task { await self.loadCatalog(cu) }
+            }
         } catch {
             lastError = error.localizedDescription
         }
