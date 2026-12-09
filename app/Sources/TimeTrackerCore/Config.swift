@@ -50,6 +50,8 @@ public struct AppConfig: Codable, Equatable {
     public var webTitleBundles: [String] = ["com.anthropic.claudefordesktop", "com.descript.beachcube", "com.figma.Desktop"]
     // Claude Code: note each prompt's time and project folder; optionally the start of the prompt.
     public var claudeCodePrompts: Bool = true
+    /// Read the top of the remote screen inside Jump Desktop windows (needs Screen Recording permission).
+    public var readJumpDesktop: Bool = true
     public var claudeCodePromptText: Bool = true
 
     // Privacy: never recorded, never sent to Claude
@@ -107,6 +109,7 @@ public struct AppConfig: Codable, Equatable {
         longIdleHosts = get(.longIdleHosts, longIdleHosts)
         webTitleBundles = get(.webTitleBundles, webTitleBundles)
         claudeCodePrompts = get(.claudeCodePrompts, claudeCodePrompts)
+        readJumpDesktop = get(.readJumpDesktop, readJumpDesktop)
         claudeCodePromptText = get(.claudeCodePromptText, claudeCodePromptText)
         privateBundles = get(.privateBundles, privateBundles)
         privateHosts = get(.privateHosts, privateHosts)

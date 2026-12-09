@@ -47,6 +47,23 @@ struct GeneralTab: View {
                 Text("Browsers ask once whether TimeTracker may read the current tab. Click OK so it can see which site or Frame.io review you're on.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            Section("Jump Desktop") {
+                Toggle("Read what's in front on Macs I control through Jump Desktop", isOn: $model.config.readJumpDesktop)
+                HStack {
+                    Image(systemName: RemoteScreen.hasPermission ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                        .foregroundStyle(RemoteScreen.hasPermission ? .green : .orange)
+                    Text(RemoteScreen.hasPermission ? "Screen Recording is on." : "Needs Screen Recording permission.")
+                    Spacer()
+                    if !RemoteScreen.hasPermission {
+                        Button("Allow…") {
+                            RemoteScreen.requestPermission()
+                            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
+                        }
+                    }
+                }
+                Text("Only while a Jump Desktop window is in front: a snapshot of just that window is read on this Mac and thrown away. Only the remote app's name and the window titles at the top of its screen are kept.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section("Storage") {
                 LabeledContent("Shared folder", value: Paths.iCloudAvailable ? "iCloud Drive › TimeTracker" : "iCloud Drive is off on this Mac")
                 Button("Show in Finder") {

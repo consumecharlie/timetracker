@@ -75,6 +75,14 @@ check(abs(mtgTime - 1680) < 1 && mtgSegs.filter { $0.app == "Slack" }.allSatisfy
       && Activity.describe(mtgSegs).contains("Coupa <> Consume Introduction — with Hannah Cho (coupa.com)"),
       "a Granola meeting gets its real length, its name and its people")
 
+// Jump Desktop: the remote app and screen text become the stretch's context
+var jump = busy("a", 0, 6, "Jump Desktop", "R&D", bundle: "com.p5sys.jump.mac.viewer")
+for i in jump.indices { jump[i].remoteApp = "Adobe Premiere Pro"; jump[i].remoteText = "Goldie_Bri_Spinoffs_v3.prproj" }
+let jumpSegs = Activity.timeline(jump, cfg)
+check(jumpSegs.count == 1 && jumpSegs[0].title == "R&D › Adobe Premiere Pro"
+      && Activity.describe(jumpSegs).contains("screen_text=\"Goldie_Bri_Spinoffs_v3.prproj\""),
+      "a Jump Desktop session shows the remote app and what's on its screen")
+
 // Subtract existing entries
 let sub = Activity.subtract([Segment(start: 0, end: 600, machine: "m", app: "a", bundle: "b", title: "t", url: "")], [(100, 200), (500, 700)])
 check(sub.map { [$0.start, $0.end] } == [[0, 100], [200, 500]], "subtract removes covered time")

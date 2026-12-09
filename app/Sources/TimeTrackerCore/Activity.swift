@@ -22,6 +22,9 @@ public struct Sample {
     /// window isn't in front, and the call window's title when there is one.
     public var call = ""
     public var callTitle = ""
+    /// Inside a Jump Desktop window: the remote Mac's front app and text from the top of its screen.
+    public var remoteApp = ""
+    public var remoteText = ""
 
     public init(ts: Double, machine: String, app: String = "", bundle: String = "", title: String = "",
                 url: String = "", idle: Double = 0, locked: Bool = false, event: String = "sample",
@@ -51,6 +54,8 @@ public struct Segment: Equatable {
     public var scrolls = 0
     /// Claude Code prompts typed during this stretch.
     public var prompts: [PromptNote] = []
+    /// Text read from the top of a remote screen during this stretch (Jump Desktop).
+    public var details: [String] = []
 
     public var duration: Double { end - start }
     var key: [String] { [machine, bundle, title, url] }
@@ -122,6 +127,8 @@ public enum Activity {
                 samples[samples.count - 1].text = d["text"] as? String ?? ""
                 samples[samples.count - 1].call = d["call"] as? String ?? ""
                 samples[samples.count - 1].callTitle = d["callTitle"] as? String ?? ""
+                samples[samples.count - 1].remoteApp = d["remoteApp"] as? String ?? ""
+                samples[samples.count - 1].remoteText = d["remoteText"] as? String ?? ""
             }
         }
         samples.sort { ($0.machine, $0.ts) < ($1.machine, $1.ts) }
@@ -163,6 +170,9 @@ public enum Activity {
                 let inCall = !s.call.isEmpty
                 if !inCall && (s.locked || isPrivate(bundle: s.bundle, url: s.url, cfg)) { continue }
                 var shown = s
+                if !inCall && !s.remoteApp.isEmpty {
+                    shown.title = "\(s.title) › \(s.remoteApp)"   // "R&D › Premiere Pro"
+                }
                 if inCall {
                     shown.app = s.call
                     shown.bundle = "call:" + s.call
@@ -193,6 +203,10 @@ public enum Activity {
             } else {
                 segments.append(Segment(start: Double(k) * slot, end: Double(k + 1) * slot, machine: s.machine,
                                         app: s.app, bundle: s.bundle, title: s.title, url: s.url))
+            }
+            if !s.remoteText.isEmpty, !segments[segments.count - 1].details.contains(s.remoteText),
+               segments[segments.count - 1].details.count < 3 {
+                segments[segments.count - 1].details.append(s.remoteText)
             }
             prevK = k
         }
@@ -239,6 +253,9 @@ public enum Activity {
                 out[out.count - 1].clicks += seg.clicks
                 out[out.count - 1].scrolls += seg.scrolls
                 out[out.count - 1].prompts += seg.prompts
+                for d in seg.details where !out[out.count - 1].details.contains(d) && out[out.count - 1].details.count < 3 {
+                    out[out.count - 1].details.append(d)
+                }
                 continue
             }
             out.append(seg)
@@ -389,6 +406,9 @@ public enum Activity {
             if !title.isEmpty { parts.append("title=\"\(title)\"") }
             if !seg.url.isEmpty { parts.append("url=\(shortURL(seg.url))") }
             if hasInput { parts.append("input=\(inputLevel(seg))") }
+            if !seg.details.isEmpty {
+                parts.append("screen_text=\"\(String(seg.details.joined(separator: " / ").prefix(400)))\"")
+            }
             if !seg.prompts.isEmpty {
                 let shown = seg.prompts.prefix(4).map(\.label).joined(separator: "; ")
                 parts.append("claude_code_prompts=[\(shown)\(seg.prompts.count > 4 ? "; +\(seg.prompts.count - 4) more" : "")]")

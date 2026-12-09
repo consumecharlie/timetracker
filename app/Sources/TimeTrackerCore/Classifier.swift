@@ -42,6 +42,12 @@ public enum Classifier {
     Each segment also has an input level (keys, clicks and scrolls per minute; counts only). \
     Use it to tell what Michael was doing in an app, not just which app.
 
+    Jump Desktop segments are Michael controlling a shared edit Mac remotely. The title is "machine › the app \
+    in front on that Mac", and screen_text is text read from the top of the remote screen (window titles: \
+    Premiere or After Effects project names, Claude conversation names, Frame.io pages). Use them to find the \
+    project and whether he was doing, reviewing or managing. Only when there's no such clue is it general \
+    edit-Mac upkeep (IT Support).
+
     Segments whose app is "Meeting (Granola)" are meetings Michael recorded in Granola: the title is the \
     calendar event's name and the people in it with their email domains, and the times are when he was \
     actually in it. Treat each as one meeting entry. People from consume-media.com only means an internal \

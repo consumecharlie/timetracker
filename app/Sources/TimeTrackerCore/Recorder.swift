@@ -28,6 +28,8 @@ public final class Recorder {
     let claudeCode = ClaudeCodeWatcher()
     var ticks = 0
     var lastCall: (app: String, title: String) = ("", "")
+    var lastRemote: (window: String, app: String, text: String, at: Double) = ("", "", "", 0)
+    var readingRemote = false
     var observers: [NSObjectProtocol] = []
 
     public init(config: @escaping () -> AppConfig) {
@@ -285,9 +287,27 @@ public final class Recorder {
         }
         s.call = lastCall.app
         s.callTitle = lastCall.title
+        if cfg.readJumpDesktop, RemoteScreen.isJump(bundle: s.bundle, app: s.app) {
+            let now = Date().timeIntervalSince1970
+            // A new remote machine, or 30 seconds since the last read: look again (in the background).
+            if !readingRemote && (lastRemote.window != s.title || now - lastRemote.at >= 30) {
+                readingRemote = true
+                let bundle = s.bundle, window = s.title
+                Task { @MainActor [weak self] in
+                    let r = await RemoteScreen.read(bundle: bundle, machineName: window)
+                    self?.lastRemote = (window, r?.app ?? "", r?.text ?? "", Date().timeIntervalSince1970)
+                    self?.readingRemote = false
+                }
+            }
+            if lastRemote.window == s.title {
+                s.remoteApp = lastRemote.app
+                s.remoteText = lastRemote.text
+            }
+        }
         onSample?(s)
         let bucket = Self.idleThresholds.firstIndex { s.idle < $0 } ?? Self.idleThresholds.count
-        let key = [s.app, s.bundle, s.title, s.url, String(s.locked), s.call, s.callTitle].joined(separator: "\u{1f}")
+        let key = [s.app, s.bundle, s.title, s.url, String(s.locked), s.call, s.callTitle, s.remoteApp, s.remoteText]
+            .joined(separator: "\u{1f}")
         let now = Date()
         if key != lastKey || bucket != lastBucket || now.timeIntervalSince(lastWrite) >= Self.heartbeat {
             let counts = Self.inputCounters()
@@ -296,6 +316,7 @@ public final class Recorder {
             append([
                 "ts": s.ts, "app": s.app, "bundle": s.bundle, "title": s.title, "url": s.url,
                 "idle": s.idle, "locked": s.locked, "call": s.call, "callTitle": s.callTitle,
+                "remoteApp": s.remoteApp, "remoteText": s.remoteText,
                 "keys": Int(counts.keys &- prev.keys), "clicks": Int(counts.clicks &- prev.clicks),
                 "scrolls": Int(counts.scrolls &- prev.scrolls),
             ], at: now)
