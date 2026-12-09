@@ -26,9 +26,12 @@ public enum RemoteScreen {
         guard hasPermission else { return nil }
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-            guard let window = content.windows
+            let candidates = content.windows
                 .filter({ $0.owningApplication?.bundleIdentifier == bundle && $0.frame.width > 400 && $0.frame.height > 300 })
-                .max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) else { return nil }
+            // The window you're in (its title is the machine's name); else the largest.
+            guard let window = candidates.first(where: { $0.title == machineName })
+                    ?? candidates.max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height })
+            else { return nil }
             let filter = SCContentFilter(desktopIndependentWindow: window)
             let config = SCStreamConfiguration()
             config.width = Int(window.frame.width)

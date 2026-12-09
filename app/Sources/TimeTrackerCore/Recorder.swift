@@ -289,8 +289,8 @@ public final class Recorder {
         s.callTitle = lastCall.title
         if cfg.readJumpDesktop, RemoteScreen.isJump(bundle: s.bundle, app: s.app) {
             let now = Date().timeIntervalSince1970
-            // A new remote machine, or 30 seconds since the last read: look again (in the background).
-            if !readingRemote && (lastRemote.window != s.title || now - lastRemote.at >= 30) {
+            // A different machine (within one 5-second tick), or 10 seconds on the same one: read again.
+            if !readingRemote && (lastRemote.window != s.title || now - lastRemote.at >= 10) {
                 readingRemote = true
                 let bundle = s.bundle, window = s.title
                 Task { @MainActor [weak self] in
