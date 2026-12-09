@@ -428,6 +428,12 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Whether you were in a call in the last few minutes before `time` on any Mac.
+    func recentCall(before time: Double) -> Bool {
+        let samples = Activity.loadSamples(root: Paths.sharedDir, day: Date(timeIntervalSince1970: time)).samples
+        return samples.contains { !$0.call.isEmpty && $0.ts <= time && $0.ts >= time - 300 }
+    }
+
     /// Your Granola meetings in a time window, if a Granola key is saved. Failures don't stop a sort.
     func granolaMeetings(start: Double, end: Double) async -> [Granola.Meeting] {
         guard let key = Keychain.get(Granola.keychainService) else { return [] }
@@ -447,8 +453,12 @@ final class AppModel: ObservableObject {
 
         sorting = true
         defer { sorting = false }
-        // Give other Macs a moment to sync the end of the block through iCloud.
-        try? await Task.sleep(nanoseconds: 45_000_000_000)
+        // Give other Macs a moment to sync the end of the block through iCloud. If the block ended in a
+        // call, wait longer: Granola only shares a meeting once its notes are done, a few minutes later.
+        let endedInCall = recentCall(before: end ?? Date().timeIntervalSince1970)
+        if endedInCall { timerNotice = "Waiting a few minutes for Granola to finish the meeting notes, then sorting." }
+        try? await Task.sleep(nanoseconds: (endedInCall ? 300 : 45) * 1_000_000_000)
+        if endedInCall { timerNotice = nil }
         var blockEnd = end ?? Date().timeIntervalSince1970
         if end == nil {
             let entries = (try? await cu.timeEntries(start: start - 60, end: Date().timeIntervalSince1970)) ?? []

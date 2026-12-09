@@ -47,6 +47,11 @@ enum QA {
     /// Writes the main window's view tree (class, frame in window coordinates, hidden/alpha) to qa/views.txt.
     static func dumpViews() {
         var lines: [String] = []
+        // Every window, including the menu bar icon's (NSStatusBarWindow), with where it is on screen.
+        for w in NSApp.windows {
+            lines.append("ALL \(type(of: w)) title=\"\(w.title)\" visible=\(w.isVisible) onScreen=\(w.isOnActiveSpace) frame=\(w.frame) level=\(w.level.rawValue)")
+        }
+        lines.append("SCREEN \(NSScreen.main?.frame ?? .zero) menuBarThickness=\(NSStatusBar.system.thickness)")
         func walk(_ v: NSView, _ depth: Int) {
             guard depth < 40 else { return }
             let f = v.convert(v.bounds, to: nil)
