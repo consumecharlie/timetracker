@@ -78,6 +78,8 @@ public final class ClaudeCodeWatcher {
         guard let stamp = d["timestamp"] as? String,
               let date = iso1.date(from: stamp) ?? iso2.date(from: stamp) else { return nil }
         let cwd = d["cwd"] as? String ?? ""
+        // TimeTracker's own sorting runs Claude Code in a temporary "tt-claude-…" folder: not your prompts.
+        if cwd.contains("/tt-claude-") || (cwd as NSString).lastPathComponent.hasPrefix("tt-claude-") { return nil }
         var event: [String: Any] = [
             "ts": date.timeIntervalSince1970, "event": "claude_prompt",
             "folder": cwd.isEmpty ? "unknown folder" : (cwd as NSString).lastPathComponent,
