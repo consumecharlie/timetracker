@@ -95,6 +95,13 @@ let runs = Activity.appRuns(runSegs, minSeconds: 120)
 check(runs.count == 2 && runSegs[runs[0].lowerBound].bundle == "pp" && runSegs[runs[1].lowerBound].bundle == "ml",
       "app runs split at real switches and ignore quick hops (\(runs.count) runs)")
 
+// Switching Claude conversations about different projects is a switch, even in the same app
+let convSegs = Activity.timeline(busy("a", 0, 10, "Claude", "Goldie spinoff revisions - Claude", bundle: "com.anthropic.claudefordesktop")
+    + busy("a", 10, 10.5, "Claude", "Inbox triage - Claude", bundle: "com.anthropic.claudefordesktop")
+    + busy("a", 10.5, 20, "Claude", "Manhattan LED wall test - Claude", bundle: "com.anthropic.claudefordesktop"), cfg)
+let convRuns = Activity.appRuns(convSegs, minSeconds: 120)
+check(convRuns.count == 2, "separate Claude conversations become separate stretches (\(convRuns.count))")
+
 // Task search is forgiving
 let searchCat = Catalog(builtDay: "", tasks: [
     "pp": ClickTask(id: "pp", name: "Pre-Production Review", list: "CallRail NextGen TL", folder: "CallRail"),

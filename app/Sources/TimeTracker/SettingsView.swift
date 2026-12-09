@@ -101,13 +101,13 @@ struct MatchingTab: View {
             }
             Section("Entries") {
                 Picker("Start a new entry", selection: $model.config.splitByApp) {
-                    Text("Whenever I switch apps").tag(true)
+                    Text("Whenever I switch apps or what I'm on in them").tag(true)
                     Text("When Claude sees the activity change").tag(false)
                 }
                 if model.config.splitByApp {
-                    Stepper("Ignore app switches shorter than \(Int(model.config.appSwitchMinSeconds / 60)) min",
+                    Stepper("Ignore switches shorter than \(Int(model.config.appSwitchMinSeconds / 60)) min",
                             value: $model.config.appSwitchMinSeconds, in: 60...600, step: 60)
-                    Text("Quick looks at another app stay in the entry around them. Back-to-back stretches on the same task are posted as one entry.")
+                    Text("A different app, Claude conversation, browser page or Slack channel starts a new stretch. Quick looks stay in the entry around them, and back-to-back stretches on the same task are posted as one entry.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }

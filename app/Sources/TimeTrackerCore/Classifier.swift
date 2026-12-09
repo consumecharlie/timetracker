@@ -54,6 +54,12 @@ public enum Classifier {
     meeting task when it's with a client, Internal Meetings when it's only Consume people). If the \
     meeting's name or people point at a client, project or prospect, use that project's meeting task.
 
+    Claude work belongs to whatever it's about. Each Claude conversation or Claude Code session is usually \
+    about one project or activity: use its title (the conversation or session name), the prompts and project \
+    folder, and what Michael had open around it to find the project, and pick that project's task. \
+    Automating is only for building Consume Media's own internal tools, scripts, skills and automations \
+    (TimeTracker itself, n8n workflows, internal Claude skills), never for Claude work on a client project.
+
     Some segments list claude_code_prompts: prompts Michael typed into Claude Code during that stretch, \
     with the project folder it ran in and, when available, the start of the prompt. These are strong \
     evidence of which project he was working on: the folder name usually names the client, project or \

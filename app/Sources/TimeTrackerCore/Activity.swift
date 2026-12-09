@@ -323,6 +323,17 @@ public enum Activity {
         return "\(level) (\(Int(k.rounded())) keys, \(Int(c.rounded())) clicks, \(Int(sc.rounded())) scrolls /min)"
     }
 
+    /// What identifies "the thing you're on" inside an app: the window or page title, without the parts
+    /// that change on their own (unread counts, "Edited", app-name suffixes).
+    static func contextKey(_ seg: Segment) -> String {
+        var t = seg.title.isEmpty ? Activity.shortURL(seg.url) : seg.title
+        t = t.replacingOccurrences(of: #"\(\d+\)"#, with: "", options: .regularExpression)       // "Inbox (12)"
+        t = t.replacingOccurrences(of: #"\s+[-–—|]\s+(Claude Code|Claude|Google Chrome|Safari|Slack|Gmail|Mimestream)\s*$"#,
+                                   with: "", options: .regularExpression)
+        t = t.replacingOccurrences(of: #"\s*[—-]\s*Edited$"#, with: "", options: .regularExpression)
+        return t.trimmingCharacters(in: .whitespaces).lowercased()
+    }
+
     /// Stretches of one app: consecutive segments in the same app, with hops shorter than
     /// `minSeconds` folded into the stretch before them. Returned as index ranges into `segments`.
     public static func appRuns(_ segments: [Segment], minSeconds: Double, maxGap: Double = 120) -> [ClosedRange<Int>] {
@@ -330,7 +341,9 @@ public enum Activity {
         struct Run { var lo: Int; var hi: Int; var bundle: String; var seconds: Double }
         var runs: [Run] = []
         for (i, seg) in segments.enumerated() {
-            let id = seg.bundle.isEmpty ? seg.app : seg.bundle
+            // A stretch is one app *and* one context in it: a Claude conversation, a browser page, a Slack
+            // channel, a document. Switching Claude conversations about different projects is a switch.
+            let id = (seg.bundle.isEmpty ? seg.app : seg.bundle) + "\u{1f}" + contextKey(seg)
             if var last = runs.last, last.bundle == id, seg.start - segments[last.hi].end <= maxGap {
                 last.hi = i; last.seconds += seg.duration
                 runs[runs.count - 1] = last
