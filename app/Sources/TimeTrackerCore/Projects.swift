@@ -18,6 +18,11 @@ public struct ContextAssignment: Codable, Equatable {
     public var taskName: String
     public var updatedAt: Double
     public var source: String   // "you" (set or confirmed by you)
+    public init(key: String, label: String, listID: String, listName: String, taskID: String, taskName: String,
+                updatedAt: Double, source: String) {
+        self.key = key; self.label = label; self.listID = listID; self.listName = listName
+        self.taskID = taskID; self.taskName = taskName; self.updatedAt = updatedAt; self.source = source
+    }
 }
 
 /// Remembered conversation → project links, shared by every Mac through iCloud.

@@ -8,6 +8,10 @@ public struct Block {
     public var confidence: Double
     public var description: String
     public var reason: String
+    public init(first: Int, last: Int, kind: String, taskID: String, confidence: Double, description: String, reason: String) {
+        self.first = first; self.last = last; self.kind = kind; self.taskID = taskID
+        self.confidence = confidence; self.description = description; self.reason = reason
+    }
 }
 
 public struct Usage: Codable {
