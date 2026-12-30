@@ -39,6 +39,24 @@ enum QA {
         center.addObserver(forName: .init("com.consumemedia.timetracker.qa.dump"), object: nil, queue: .main) { _ in
             Task { @MainActor in dumpViews() }
         }
+        // Run Test a Day on a day ("today" or yyyy-MM-dd) and write the result to qa/test.json.
+        center.addObserver(forName: .init("com.consumemedia.timetracker.qa.test"), object: nil, queue: .main) { note in
+            let arg = note.object as? String ?? "today"
+            Task { @MainActor in
+                let model = AppModel.shared
+                let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"
+                model.testDate = arg == "today" ? Date() : (f.date(from: arg) ?? Date())
+                model.section = .testDay
+                await model.runTest()
+                struct Out: Codable { var error: String?; var agree: Double?; var total: Double?; var rows: [EntryRow] }
+                let r = model.testResult
+                let out = Out(error: model.testError, agree: r?.accuracy?.agree, total: r?.accuracy?.total,
+                              rows: ((r?.posted ?? []) + (r?.review ?? [])).sorted { $0.start < $1.start })
+                let dir = Paths.localDir.appendingPathComponent("qa")
+                try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                try? Files.writeJSON(out, to: dir.appendingPathComponent("test.json"))
+            }
+        }
         center.addObserver(forName: .init("com.consumemedia.timetracker.qa.snapshot"), object: nil, queue: .main) { note in
             let name = (note.object as? String ?? "snapshot").replacingOccurrences(of: "/", with: "-")
             Task { @MainActor in snapshot(name: name) }
