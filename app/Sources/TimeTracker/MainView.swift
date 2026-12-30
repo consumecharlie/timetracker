@@ -216,10 +216,12 @@ struct TodayView: View {
             TableColumn("Status") { e in StatusMark(name: e.statusName, color: e.statusColor, type: e.statusType) }
                 .width(44).customizationID("status")
             TableColumn("Task") { e in
+                // Always two lines at a fixed height: rows of different heights made the table glitch.
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(e.taskName)
-                    if !e.listName.isEmpty { Text(e.listName).font(.caption).foregroundStyle(.secondary) }
+                    Text(e.taskName).lineLimit(1)
+                    Text(e.listName.isEmpty ? " " : e.listName).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
+                .frame(height: 32, alignment: .leading)
             }
             .width(min: 160, ideal: 240).customizationID("task")
             TableColumn("Date") { e in Text(fmtDay(e.start)) }
@@ -237,7 +239,7 @@ struct TodayView: View {
                 Pill(text: auto ? "TimeTracker" : "You", tint: auto ? .brandGreen : nil)
             }
             .width(min: 80, ideal: 100).customizationID("loggedBy")
-            TableColumn("Note") { e in Text(e.description).foregroundStyle(.secondary).lineLimit(2) }
+            TableColumn("Note") { e in Text(e.description).foregroundStyle(.secondary).lineLimit(1).help(e.description) }
                 .width(min: 80, ideal: 140).customizationID("note")
             TableColumn("") { e in DeleteButton { model.confirmDelete(entry: e) }.disabled(e.running) }
                 .width(28).customizationID("delete")
@@ -339,9 +341,12 @@ struct ReviewView: View {
             .width(44).customizationID("status")
             TableColumn("Task") { r in
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(r.taskName.isEmpty ? "No suggestion" : r.taskName).foregroundStyle(r.taskName.isEmpty ? .secondary : .primary)
-                    Text(r.description).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    Text(r.taskName.isEmpty ? "No suggestion" : r.taskName).lineLimit(1)
+                        .foregroundStyle(r.taskName.isEmpty ? .secondary : .primary)
+                    Text(r.description.isEmpty ? " " : r.description).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
+                .frame(height: 32, alignment: .leading)
+                .help(r.description)
             }
             .width(min: 160, ideal: 240).customizationID("task")
             TableColumn("Date") { r in Text(fmtDay(r.start)) }
@@ -359,7 +364,7 @@ struct ReviewView: View {
             .width(28).customizationID("billable")
             TableColumn("Duration") { r in Text(fmtDuration(r.end - r.start)).monospacedDigit() }
                 .width(min: 64, ideal: 74).customizationID("duration")
-            TableColumn("Apps") { r in Text(r.apps.joined(separator: ", ")).foregroundStyle(.secondary).lineLimit(2) }
+            TableColumn("Apps") { r in Text(r.apps.joined(separator: ", ")).foregroundStyle(.secondary).lineLimit(1).help(r.apps.joined(separator: ", ")) }
                 .width(min: 80, ideal: 160).customizationID("apps")
             TableColumn("Sure") { r in ConfidenceBadge(value: r.confidence) }
                 .width(min: 60, ideal: 70).customizationID("sure")
@@ -480,9 +485,10 @@ struct TestDayView: View {
                     .width(min: 50, ideal: 56)
                     TableColumn("Suggested") { r in
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(model.testCorrections[r.id]?.name ?? (r.row.taskName.isEmpty ? r.row.kind : r.row.taskName))
-                            Text(r.row.description).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                            Text(model.testCorrections[r.id]?.name ?? (r.row.taskName.isEmpty ? r.row.kind : r.row.taskName)).lineLimit(1)
+                            Text(r.row.description.isEmpty ? " " : r.row.description).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }
+                        .frame(height: 32, alignment: .leading)
                     }
                     .width(min: 240, ideal: 420)
                     TableColumn("Sure") { r in ConfidenceBadge(value: r.row.confidence) }.width(min: 60, ideal: 70)
