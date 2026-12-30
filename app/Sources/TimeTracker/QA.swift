@@ -43,7 +43,7 @@ enum QA {
         center.addObserver(forName: .init("com.consumemedia.timetracker.qa.test"), object: nil, queue: .main) { note in
             let arg = note.object as? String ?? "today"
             Task { @MainActor in
-                let model = AppModel.shared
+                guard let model = AppModel.shared else { return }
                 let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"
                 model.testDate = arg == "today" ? Date() : (f.date(from: arg) ?? Date())
                 model.section = .testDay
