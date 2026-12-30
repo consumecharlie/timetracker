@@ -31,6 +31,7 @@ enum QA {
                 case .today: model.todaySelected = model.todayEntries.first?.id
                 case .review: model.reviewSelected = model.reviewItems.first?.id
                 case .testDay: model.testSelected = testRows(model.testResult).first?.id
+                case .conversations: model.conversationSelected = model.conversationRows.first?.id
                 case .rules: break
                 }
             }
