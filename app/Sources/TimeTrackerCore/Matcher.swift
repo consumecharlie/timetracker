@@ -25,6 +25,8 @@ public struct EntryRow: Codable, Identifiable, Equatable {
     // Timer blocks: posted automatically; low-confidence ones are flagged for the end-of-day review
     public var flagged: Bool? = nil
     public var blockID: String? = nil
+    /// Conversations this entry's time was in (so a fix can link them to the right project).
+    public var contexts: [ContextRef]? = nil
 
     public var minutes: Double { (end - start) / 60 }
     public var matchesActual: Bool? {
@@ -108,8 +110,11 @@ public enum Matcher {
         let classifyFn: ClassifyFn = classify ?? { segs, cat, rules, ctx in
             try Classifier.classify(segs, catalog: cat, rules: rules, context: ctx, cfg: cfg, model: model, runs: runs)
         }
+        let memory = ContextMemory.all()
+        segments = annotate(segments, memory)
         var (blocks, usage) = try classifyFn(segments, catalog, rules, context)
         if let runs { blocks = Self.blocksForRuns(runs, blocks, segments, cfg) }
+        blocks = mergeSameTask(Projects.applyRules(blocks, segments, catalog: catalog, memory: memory, cfg: cfg), segments, cfg)
         result.usage = usage
 
         var pieces = split(blocks, segments, cfg)
@@ -179,21 +184,9 @@ public enum Matcher {
             b.last = r.upperBound
             perRun.append(b)
         }
-        var merged: [Block] = []
-        for b in perRun {
-            if var last = merged.last, last.kind == b.kind, last.taskID == b.taskID,
-               segments[b.first].start - segments[last.last].end <= cfg.maxGapInsideEntrySeconds {
-                last.last = b.last
-                last.confidence = min(last.confidence, b.confidence)
-                if !b.description.isEmpty && !last.description.contains(b.description) && last.description.count < 80 {
-                    last.description += "; " + b.description
-                }
-                merged[merged.count - 1] = last
-            } else {
-                merged.append(b)
-            }
-        }
-        return merged
+        // Neighbours on the same task are merged after the project rules (mergeSameTask), so each
+        // conversation keeps its own project first.
+        return perRun
     }
 
     /// Sort one timer block: split the recorded activity between `start` and `end` into entries, post them
@@ -233,9 +226,13 @@ public enum Matcher {
         let classifyFn: ClassifyFn = classify ?? { segs, cat, rules, ctx in
             try Classifier.classify(segs, catalog: cat, rules: rules, context: ctx, cfg: cfg, model: model, runs: runs)
         }
+        let memory = ContextMemory.all()
+        segments = annotate(segments, memory)
         var (blocks, usage) = try classifyFn(segments, catalog, rules, context)
         if let runs { blocks = blocksForRuns(runs, blocks, segments, cfg) }
+        blocks = mergeSameTask(Projects.applyRules(blocks, segments, catalog: catalog, memory: memory, cfg: cfg), segments, cfg)
         result.usage = usage
+        ContextMemory.noteSeen(Projects.contexts(of: segments[...]))
 
         for p in split(blocks, segments, cfg) {
             let b = p.block
@@ -245,6 +242,8 @@ public enum Matcher {
                                confidence: b.confidence, description: b.description, reason: b.reason,
                                apps: Array(Set(segments[b.first...b.last].map(\.app).filter { !$0.isEmpty })).sorted())
             row.blockID = blockID
+            let ctx = Projects.contexts(of: segments[b.first...b.last])
+            row.contexts = ctx.isEmpty ? nil : ctx
             if b.kind == "non_work" {
                 result.personal.append(row)
                 continue
@@ -270,6 +269,17 @@ public enum Matcher {
         return result
     }
 
+    /// Tell Claude about conversations you've linked to a project.
+    static func annotate(_ segments: [Segment], _ memory: [String: ContextAssignment]) -> [Segment] {
+        segments.map { seg in
+            var s = seg
+            if let c = Projects.context(of: seg), let a = memory[c.key] {
+                s.hint = "linked by Michael to project \(a.listName), task \(a.taskName)"
+            }
+            return s
+        }
+    }
+
     /// Fix an entry from the end-of-day review: move it to the right task in ClickUp and learn from it.
     public static func fix(_ row: EntryRow, task: ClickTask, cfg: AppConfig, clickUp cu: ClickUpAPI) async throws {
         guard let id = row.entryID else { return }
@@ -282,12 +292,18 @@ public enum Matcher {
         r.reviewed = true
         Ledger.append(r)
         if task.id != row.taskID { Rules.addCorrection(row, chosen: task) }
+        // The conversations in this time belong to this task's project from now on.
+        if !task.listID.isEmpty { for c in row.contexts ?? [] { ContextMemory.set(c, task: task) } }
     }
 
-    public static func markReviewed(_ row: EntryRow) {
+    public static func markReviewed(_ row: EntryRow, catalog: Catalog? = nil) {
         var r = row
         r.reviewed = true
         Ledger.append(r)
+        // "Looks right" confirms the link for the conversations in it.
+        if let t = catalog?.tasks[row.taskID], !t.listID.isEmpty, !Projects.isReview(t) {
+            for c in row.contexts ?? [] { ContextMemory.set(c, task: t) }
+        }
     }
 
     /// Posted entries waiting for a look: flagged, not yet reviewed or deleted, from the last few days.
@@ -297,6 +313,25 @@ public enum Matcher {
         }
         .filter { $0.flagged == true && $0.reviewed != true && $0.undone != true && ($0.entryID ?? "") != "" }
         .sorted { $0.start < $1.start }
+    }
+
+    /// Neighbouring blocks on the same task become one (after the project rules).
+    static func mergeSameTask(_ blocks: [Block], _ segments: [Segment], _ cfg: AppConfig) -> [Block] {
+        var merged: [Block] = []
+        for b in blocks {
+            if var last = merged.last, last.kind == b.kind, last.taskID == b.taskID, !b.taskID.isEmpty,
+               segments[b.first].start - segments[last.last].end <= cfg.maxGapInsideEntrySeconds {
+                last.last = b.last
+                last.confidence = min(last.confidence, b.confidence)
+                if !b.description.isEmpty && !last.description.contains(b.description) && last.description.count < 80 {
+                    last.description += "; " + b.description
+                }
+                merged[merged.count - 1] = last
+            } else {
+                merged.append(b)
+            }
+        }
+        return merged
     }
 
     struct Piece { var block: Block; var start: Double; var end: Double }

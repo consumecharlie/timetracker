@@ -5,12 +5,13 @@ import TimeTrackerCore
 import UserNotifications
 
 enum AppSection: String, CaseIterable, Identifiable, Hashable {
-    case today, review, testDay, rules
+    case today, review, conversations, testDay, rules
     var id: String { rawValue }
     var title: String {
         switch self {
         case .today: return "Today"
         case .review: return "Review"
+        case .conversations: return "Conversations"
         case .testDay: return "Test a Day"
         case .rules: return "Rules"
         }
@@ -19,6 +20,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .today: return "clock"
         case .review: return "checklist"
+        case .conversations: return "bubble.left.and.text.bubble.right"
         case .testDay: return "checkmark.seal"
         case .rules: return "text.book.closed"
         }
@@ -93,6 +95,34 @@ final class AppModel: ObservableObject {
         didSet { AppModel.saveColumns(reviewColumns, "reviewColumns") }
     }
     @Published var pendingDelete: PendingDelete?
+    @Published var conversationSelected: String?
+    @Published var conversationsVersion = 0
+
+    struct ConversationRow: Identifiable {
+        let ref: ContextRef
+        let link: ContextAssignment?
+        var id: String { ref.key }
+    }
+
+    /// Conversations you've linked to a project, and recent ones not linked yet.
+    var conversationRows: [ConversationRow] {
+        _ = conversationsVersion
+        let links = ContextMemory.all()
+        var refs = ContextMemory.seen()
+        for (k, a) in links where refs[k] == nil { refs[k] = ContextRef(key: k, label: a.label) }
+        return refs.values.map { ConversationRow(ref: $0, link: links[$0.key]) }
+            .sorted { ($0.link == nil ? 0 : 1, $0.ref.label.lowercased()) < ($1.link == nil ? 0 : 1, $1.ref.label.lowercased()) }
+    }
+
+    func link(_ ref: ContextRef, to task: ClickTask) {
+        ContextMemory.set(ref, task: task)
+        conversationsVersion += 1
+    }
+
+    func unlink(_ ref: ContextRef) {
+        ContextMemory.forget(ref.key)
+        conversationsVersion += 1
+    }
 
     struct PendingDelete: Identifiable {
         let id = UUID()
@@ -563,7 +593,7 @@ final class AppModel: ObservableObject {
 
     /// Review: a posted entry is right as it is; an older, unposted one isn't logged.
     func dismiss(_ item: EntryRow) {
-        if item.entryID != nil { Matcher.markReviewed(item) } else { ReviewQueue.remove(item) }
+        if item.entryID != nil { Matcher.markReviewed(item, catalog: catalog) } else { ReviewQueue.remove(item) }
         reviewItems.removeAll { $0.id == item.id }
     }
 

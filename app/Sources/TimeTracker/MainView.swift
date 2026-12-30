@@ -30,6 +30,7 @@ struct MainView: View {
         switch model.section {
         case .today: TodayView()
         case .review: ReviewView()
+        case .conversations: ConversationsView()
         case .testDay: TestDayView()
         case .rules: RulesView()
         }
@@ -42,6 +43,9 @@ struct MainView: View {
         case .review: return model.reviewItems.isEmpty ? "All caught up" : "\(model.reviewItems.count) waiting"
         case .testDay: return model.testResult.map { "\($0.day) · \($0.model.capitalized)" } ?? "Nothing is posted"
         case .rules: return "Plain-English rules Claude follows"
+        case .conversations:
+            let n = model.conversationRows.filter { $0.link == nil }.count
+            return n == 0 ? "Every conversation is linked" : "\(n) not linked to a project yet"
         }
     }
 }
@@ -59,7 +63,7 @@ struct SidebarView: View {
                 }
             }
             Section("Tuning") {
-                ForEach([AppSection.testDay, .rules]) { s in
+                ForEach([AppSection.conversations, .testDay, .rules]) { s in
                     Label(s.title, systemImage: s.symbol).tag(s)
                 }
             }
@@ -138,6 +142,10 @@ struct InspectorPane: View {
                 } else { empty("Select a row to see why, and correct it.") }
             case .rules:
                 RulesHelp()
+            case .conversations:
+                if let id = model.conversationSelected, let row = model.conversationRows.first(where: { $0.id == id }) {
+                    ConversationInspector(row: row).id(row.id)
+                } else { empty("Select a conversation to link it to a project.") }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -441,6 +449,66 @@ struct ReviewInspector: View {
 final class ReviewInspectorLocal: ObservableObject {
     @Published var chosen: ClickTask?
     @Published var busy = false
+}
+
+// MARK: - Conversations
+
+/// Your Claude conversations and Claude Code projects, and the project each one belongs to. Time in a
+/// linked conversation always goes to that project.
+struct ConversationsView: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        let rows = model.conversationRows
+        if rows.isEmpty {
+            ContentUnavailableView("No conversations yet", systemImage: "bubble.left.and.text.bubble.right",
+                                   description: Text("Claude chats and Claude Code projects you work in show up here after a timer block is sorted."))
+        } else {
+            Table(rows, selection: $model.conversationSelected) {
+                TableColumn("Conversation") { r in
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(r.ref.label).lineLimit(1)
+                        Text(r.ref.key.hasPrefix("folder:") ? "Claude Code folder" : r.ref.key.hasPrefix("claude-code:") ? "Claude Code session" : "Claude chat")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    .frame(height: 32, alignment: .leading)
+                }
+                .width(min: 220, ideal: 320)
+                TableColumn("Project") { r in
+                    Text(r.link?.listName ?? "Not linked").foregroundStyle(r.link == nil ? .secondary : .primary).lineLimit(1)
+                }
+                .width(min: 140, ideal: 220)
+                TableColumn("Task") { r in Text(r.link?.taskName ?? "—").foregroundStyle(.secondary).lineLimit(1) }
+                    .width(min: 120, ideal: 200)
+            }
+        }
+    }
+}
+
+struct ConversationInspector: View {
+    @EnvironmentObject var model: AppModel
+    let row: AppModel.ConversationRow
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(row.ref.label).font(.title3.weight(.semibold)).lineLimit(3)
+            if let link = row.link {
+                InspectorRow(label: "Linked to", value: "\(link.taskName) · \(link.listName)")
+                Text("Time in this conversation goes to this project. If that task is closed, it goes to the project's current stage.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text("Not linked yet. Pick the task this conversation is for; its time will go there from now on.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Divider()
+            TaskSearchList(selectedID: row.link?.taskID) { model.link(row.ref, to: $0) }
+            if row.link != nil {
+                Button("Unlink") { model.unlink(row.ref) }.glassButton()
+            }
+        }
+        .padding()
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
 }
 
 // MARK: - Test a Day

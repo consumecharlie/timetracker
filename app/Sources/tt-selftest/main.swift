@@ -110,6 +110,30 @@ let convSegs = Activity.timeline(busy("a", 0, 10, "Claude", "Goldie spinoff revi
 let convRuns = Activity.appRuns(convSegs, minSeconds: 120)
 check(convRuns.count == 2, "separate Claude conversations become separate stretches (\(convRuns.count))")
 
+// Project rules: review tasks aren't for your own work; linked conversations decide the project;
+// remote sessions next to project work take its project.
+let projCat = Catalog(builtDay: "", tasks: [
+    "rev": ClickTask(id: "rev", name: "Post-Production Review", list: "Goldie Bri", listID: "L1"),
+    "ed1": ClickTask(id: "ed1", name: "Edit V1", list: "Goldie Bri", status: "in progress", listID: "L1"),
+    "pm": ClickTask(id: "pm", name: "Project Management", list: "Goldie Bri", listID: "L1"),
+    "auto": ClickTask(id: "auto", name: "Automating", list: "Michael", folder: "", space: "Time Tracking", listID: "L9"),
+])
+var claudeSeg = Segment(start: t0, end: t0 + 600, machine: "a", app: "Claude", bundle: "com.anthropic.claudefordesktop",
+                        title: "Goldie spinoffs - Claude", url: "https://claude.ai/chat/1234abcd-0000-0000-0000-000000000000")
+let jumpSeg = Segment(start: t0 + 660, end: t0 + 1500, machine: "a", app: "Jump Desktop", bundle: "com.p5sys.jump.mac.viewer.web",
+                      title: "R&D", url: "")
+let reviewed = Projects.applyRules([Block(first: 0, last: 0, kind: "task", taskID: "rev", confidence: 0.9, description: "", reason: "")],
+                                   [claudeSeg], catalog: projCat, memory: [:], cfg: cfg)
+check(reviewed[0].taskID == "ed1", "reviewing your own Claude output goes to the production task, not a review task")
+let link = ContextAssignment(key: "claude-chat:1234abcd-0000-0000-0000-000000000000", label: "Goldie spinoffs", listID: "L1",
+                             listName: "Goldie Bri", taskID: "ed1", taskName: "Edit V1", updatedAt: 0, source: "you")
+let linked = Projects.applyRules([Block(first: 0, last: 0, kind: "task", taskID: "auto", confidence: 0.6, description: "", reason: ""),
+                                  Block(first: 1, last: 1, kind: "task", taskID: "auto", confidence: 0.5, description: "", reason: "")],
+                                 [claudeSeg, jumpSeg], catalog: projCat, memory: [link.key: link], cfg: cfg)
+check(linked[0].taskID == "ed1" && linked[1].taskID == "ed1",
+      "a linked conversation decides the project, and the Jump session next to it follows")
+_ = claudeSeg; claudeSeg.title = ""
+
 // Task search is forgiving
 let searchCat = Catalog(builtDay: "", tasks: [
     "pp": ClickTask(id: "pp", name: "Pre-Production Review", list: "CallRail NextGen TL", folder: "CallRail"),

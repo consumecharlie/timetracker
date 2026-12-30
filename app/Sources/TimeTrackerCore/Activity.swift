@@ -56,6 +56,8 @@ public struct Segment: Equatable {
     public var prompts: [PromptNote] = []
     /// Text read from the top of a remote screen during this stretch (Jump Desktop).
     public var details: [String] = []
+    /// What you've told TimeTracker about this conversation ("linked by Michael to project …").
+    public var hint = ""
 
     public var duration: Double { end - start }
     var key: [String] { [machine, bundle, title, url] }
@@ -406,6 +408,7 @@ public enum Activity {
             if !title.isEmpty { parts.append("title=\"\(title)\"") }
             if !seg.url.isEmpty { parts.append("url=\(shortURL(seg.url))") }
             if hasInput { parts.append("input=\(inputLevel(seg))") }
+            if !seg.hint.isEmpty { parts.append("project=\"\(seg.hint)\"") }
             if !seg.details.isEmpty {
                 parts.append("screen_text=\"\(String(seg.details.joined(separator: " / ").prefix(400)))\"")
             }

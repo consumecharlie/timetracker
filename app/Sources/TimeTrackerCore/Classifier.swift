@@ -60,6 +60,11 @@ public enum Classifier {
     meeting task when it's with a client, Internal Meetings when it's only Consume people). If the \
     meeting's name or people point at a client, project or prospect, use that project's meeting task.
 
+    When a segment has project="linked by Michael to project X, task Y", Michael has told you which project \
+    that conversation is for: use that project, and that task unless the activity clearly moved to another \
+    stage of the same project. Time spent in a project's conversation goes to the project's hands-on task \
+    for the current stage (Edit V1, Post-Production Revisions, Color Correction, Animatic…), not to Project \
+    Management or a review task.
     Claude work belongs to whatever it's about. Each Claude conversation or Claude Code session is usually \
     about one project or activity: use its title (the conversation or session name), the prompts and project \
     folder, and what Michael had open around it to find the project, and pick that project's task. \
@@ -80,7 +85,10 @@ public enum Classifier {
     (Premiere, After Effects, Descript, Figma, Photoshop, DaVinci, a script doc) with moderate or heavy \
     input for several minutes. Goes to the production task for that stage: Edit V1, Post-Production \
     Revisions Round 1/2, Color Correction & Grading, Out of Scope Revisions, etc.
-    - Reviewing: Michael is watching or reading someone else's work to give feedback. Passive or light \
+    - Reviewing: ONLY when Michael is looking at work someone else on the team made, to give them \
+    feedback. Checking or reading output from his own Claude session, Claude Code run or his own edit is \
+    doing the work, never reviewing: it goes to the production task, not a review task.
+    - (Signs of reviewing:) watching or reading someone else's work to give feedback. Passive or light \
     input while a cut plays or a design/storyboard is open, Frame.io review pages, leaving comments. \
     Goes to review tasks: Design Review, Post-Production Review, Gen AI Review, Pre-Production Review. \
     A short look at a project file while messaging about it is managing, not reviewing.
