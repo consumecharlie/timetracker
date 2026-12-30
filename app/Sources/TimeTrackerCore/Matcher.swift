@@ -116,6 +116,7 @@ public enum Matcher {
         if let runs { blocks = Self.blocksForRuns(runs, blocks, segments, cfg) }
         blocks = mergeSameTask(Projects.applyRules(blocks, segments, catalog: catalog, memory: memory, cfg: cfg), segments, cfg)
         result.usage = usage
+        ContextMemory.noteSeen(Projects.contexts(of: segments[...]))
 
         var pieces = split(blocks, segments, cfg)
         var holdFrom = cutoff
